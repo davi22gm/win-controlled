@@ -10,6 +10,7 @@ use std::{
 mod config;
 mod live;
 mod manage;
+mod transfer;
 
 use async_channel::Receiver;
 use gpui::{

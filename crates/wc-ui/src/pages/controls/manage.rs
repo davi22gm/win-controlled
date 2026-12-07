@@ -6,7 +6,7 @@ use gpui::{
 };
 use wc_core::profile::{ControllerProfiles, MAX_PROFILES};
 
-use super::{ControlsPage, config::profile_name};
+use super::{ControlsPage, config::profile_name, transfer::Notice};
 use crate::{
     components::{ButtonStyle, button, modal},
     i18n::Strings,
@@ -24,6 +24,10 @@ pub(super) struct Manage {
     renaming: Option<usize>,
     /// O perfil cuja exclusão ou restauração espera confirmação.
     confirming: Option<(usize, Action)>,
+    /// Escolhendo para qual controle copiar: um perfil ou, sem índice, todos.
+    sending: Option<Option<usize>>,
+    /// O resultado da última transferência.
+    notice: Option<Notice>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -39,6 +43,8 @@ impl ControlsPage {
             id,
             renaming: None,
             confirming: None,
+            sending: None,
+            notice: None,
         });
         cx.notify();
     }
@@ -56,8 +62,28 @@ impl ControlsPage {
         };
         manage.renaming = None;
         manage.confirming = None;
+        manage.notice = None;
         let id = manage.id.clone();
         self.change_profiles(&id, change, cx);
+    }
+
+    /// Mostra o resultado de uma transferência e volta à lista.
+    pub(super) fn notice(&mut self, notice: Notice, cx: &mut Context<Self>) {
+        if let Some(manage) = &mut self.managing {
+            manage.sending = None;
+            manage.notice = Some(notice);
+        }
+        cx.notify();
+    }
+
+    fn choose_target(&mut self, sending: Option<Option<usize>>, cx: &mut Context<Self>) {
+        if let Some(manage) = &mut self.managing {
+            manage.renaming = None;
+            manage.confirming = None;
+            manage.notice = None;
+            manage.sending = sending;
+            cx.notify();
+        }
     }
 
     fn start_rename(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
@@ -110,9 +136,66 @@ impl ControlsPage {
     ) -> Option<impl IntoElement + use<>> {
         let manage = self.managing.as_ref()?;
         let profiles = Settings::profiles(&manage.id, cx);
-        let rows: Vec<Div> = (0..profiles.profiles.len())
-            .map(|index| self.profile_row(manage, &profiles, index, strings, colors, cx))
-            .collect();
+        let rows: Vec<Div> = match manage.sending {
+            Some(index) => self.targets(&manage.id, index, colors, strings, cx),
+            None => (0..profiles.profiles.len())
+                .map(|index| self.profile_row(manage, &profiles, index, strings, colors, cx))
+                .collect(),
+        };
+        let title = match manage.sending {
+            Some(Some(index)) => format!(
+                "{}: {}",
+                strings.transfer_send_one,
+                profile_name(&profiles, index, strings)
+            ),
+            Some(None) => strings.transfer_send_all.to_string(),
+            None => strings.profile_manage.to_string(),
+        };
+        let sending = manage.sending.is_some();
+        let id = manage.id.clone();
+        let export = button(
+            "manage-export",
+            strings.transfer_export,
+            ButtonStyle::Secondary,
+            true,
+            colors,
+            cx.listener(move |this, _, _, cx| this.export_profiles(&id, cx)),
+        );
+        let id = manage.id.clone();
+        let import = button(
+            "manage-import",
+            strings.transfer_import,
+            ButtonStyle::Secondary,
+            !profiles.is_full(),
+            colors,
+            cx.listener(move |this, _, _, cx| this.import_profiles(id.clone(), cx)),
+        );
+        let send_all = button(
+            "manage-send-all",
+            strings.transfer_send_all,
+            ButtonStyle::Secondary,
+            true,
+            colors,
+            cx.listener(|this, _, _, cx| this.choose_target(Some(None), cx)),
+        );
+        let back = button(
+            "manage-back",
+            strings.config_cancel,
+            ButtonStyle::Secondary,
+            true,
+            colors,
+            cx.listener(|this, _, _, cx| this.choose_target(None, cx)),
+        );
+        let notice = manage.notice.as_ref().map(|notice| {
+            div()
+                .text_size(px(12.))
+                .text_color(if notice.failed {
+                    colors.warning
+                } else {
+                    colors.text_secondary
+                })
+                .child(notice.text.clone())
+        });
 
         let create = button(
             "manage-new",
@@ -145,7 +228,7 @@ impl ControlsPage {
                         div()
                             .text_size(px(14.))
                             .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .child(strings.profile_manage),
+                            .child(title),
                     )
                     .child(
                         div()
@@ -154,14 +237,26 @@ impl ControlsPage {
                     ),
             )
             .children(rows)
-            .child(
-                div()
-                    .flex()
-                    .justify_between()
-                    .pt(px(6.))
-                    .child(create)
-                    .child(close),
-            );
+            .children(notice)
+            .when(!sending, |content| {
+                content.child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .gap(px(8.))
+                        .pt(px(6.))
+                        .child(export)
+                        .child(import)
+                        .child(send_all),
+                )
+            })
+            .child(div().flex().justify_between().map(|footer| {
+                if sending {
+                    footer.child(back).child(close)
+                } else {
+                    footer.child(create).child(close)
+                }
+            }));
 
         let page = cx.weak_entity();
         Some(modal(window, colors, content, move |_, cx| {
@@ -302,6 +397,19 @@ impl ControlsPage {
             Box::new(move |this, _, cx| this.confirm(index, Action::Delete, cx)),
             cx,
         );
-        row.child(rename).child(copy).child(reset).child(delete)
+        let send = small(
+            "profile-send",
+            strings.transfer_send,
+            ButtonStyle::Secondary,
+            true,
+        )(
+            Box::new(move |this, _, cx| this.choose_target(Some(Some(index)), cx)),
+            cx,
+        );
+        row.child(rename)
+            .child(copy)
+            .child(send)
+            .child(reset)
+            .child(delete)
     }
 }

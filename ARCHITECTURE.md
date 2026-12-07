@@ -52,6 +52,9 @@ do GPUI Kit, não da Zed Industries). Para atualizar, suba junto o `channel` em
 - **Perfis:** `wc-core/src/profile.rs`, guardados em `controller_profiles` pelo
   identificador do controle. `Config::apply` ajusta uma leitura; hoje só o teste
   ao vivo o usa. Os perfis são locais; gravar no controle ficou para o futuro.
+- **Exportação:** `wc-core/src/backup.rs`, TOML marcado com a chave
+  `win_controlled`. Importar configurações mantém a janela e os controles
+  silenciados; a inicialização com o Windows não faz parte do arquivo.
 - **Silenciar:** `pnputil /disable-device` no aparelho inteiro, elevado só nessa
   hora. O Windows para de listá-lo, então o app o guarda em
   `silenced_controllers` e confirma o estado antes de mostrá-lo. Sem driver de

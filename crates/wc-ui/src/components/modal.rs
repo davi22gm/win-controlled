@@ -8,7 +8,7 @@ use gpui::{
 use super::TITLE_BAR_HEIGHT;
 use crate::theme::Palette;
 
-const WIDTH: f32 = 560.;
+const WIDTH: f32 = 640.;
 
 /// Escurece o app, bloqueia o que está atrás e centraliza uma caixa com
 /// `content`. Um clique fora dela chama `on_dismiss`. A barra de título fica de

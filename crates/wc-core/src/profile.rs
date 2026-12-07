@@ -103,6 +103,15 @@ impl Config {
         } = range;
     }
 
+    /// Corrige valores que vieram de um arquivo.
+    #[must_use]
+    fn fixed(mut self) -> Self {
+        for part in Part::ALL {
+            self.set(part, self.range(part).fixed());
+        }
+        self
+    }
+
     /// A leitura como ficaria com esta configuração.
     pub fn apply(&self, input: &Input) -> Input {
         let mut adjusted = input.clone();
@@ -142,6 +151,14 @@ pub struct Profile {
     pub config: Config,
 }
 
+/// O resultado de trazer perfis de fora.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Imported {
+    pub added: usize,
+    /// Não couberam no limite.
+    pub left_out: usize,
+}
+
 /// Os perfis de um controle. O primeiro é o padrão, que não pode ser excluído
 /// nem renomeado.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -177,10 +194,7 @@ impl ControllerProfiles {
             self.profiles.push(Profile::default());
         }
         for profile in &mut self.profiles {
-            for part in Part::ALL {
-                let range = profile.config.range(part).fixed();
-                profile.config.set(part, range);
-            }
+            profile.config = profile.config.fixed();
         }
         self.selected = self.selected.min(self.profiles.len() - 1);
         self
@@ -225,6 +239,37 @@ impl ControllerProfiles {
     fn add(&mut self, name: String, config: Config) {
         self.profiles.push(Profile { name, config });
         self.selected = self.profiles.len() - 1;
+    }
+
+    /// Acrescenta os perfis de fora, sem trocar o que está em uso. Um perfil sem
+    /// nome (um padrão intocado) ou igual a um existente é ignorado; um nome já
+    /// usado ganha um número.
+    pub fn import(&mut self, incoming: &[Profile]) -> Imported {
+        let mut result = Imported::default();
+        for profile in incoming {
+            let name: String = profile.name.trim().chars().take(MAX_NAME).collect();
+            let config = profile.config.fixed();
+            let known = |other: &Profile| other.name == name && other.config == config;
+            if name.is_empty() || self.profiles.iter().any(known) {
+                continue;
+            }
+            if self.is_full() {
+                result.left_out += 1;
+                continue;
+            }
+            let taken = |name: &str| self.profiles.iter().any(|other| other.name == name);
+            let name = if taken(&name) {
+                (2..)
+                    .map(|number| format!("{name} {number}"))
+                    .find(|name| !taken(name))
+                    .unwrap_or(name)
+            } else {
+                name
+            };
+            self.profiles.push(Profile { name, config });
+            result.added += 1;
+        }
+        result
     }
 
     /// Falso se o nome está em branco ou o perfil não pode ser renomeado.
@@ -302,6 +347,47 @@ mod tests {
         all.remove(1);
         all.create("Perfil");
         assert_eq!(all.current().name, "Perfil 2");
+    }
+
+    #[test]
+    fn importing_adds_without_repeating_or_passing_the_limit() {
+        let mut all = ControllerProfiles::new("a".into());
+        all.create("Perfil");
+        let other = Config {
+            left_stick: Range { min: 10, max: 100 },
+            ..Config::default()
+        };
+        let incoming = [
+            Profile::default(),
+            all.profiles[1].clone(),
+            Profile {
+                name: "Perfil 2".into(),
+                config: other,
+            },
+        ];
+        assert_eq!(
+            all.import(&incoming),
+            Imported {
+                added: 1,
+                left_out: 0
+            }
+        );
+        assert_eq!(all.profiles[2].name, "Perfil 2 2");
+        assert_eq!(all.selected, 1);
+
+        let many: Vec<Profile> = (0..10)
+            .map(|number| Profile {
+                name: format!("N{number}"),
+                config: other,
+            })
+            .collect();
+        assert_eq!(
+            all.import(&many),
+            Imported {
+                added: 7,
+                left_out: 3
+            }
+        );
     }
 
     #[test]

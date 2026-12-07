@@ -6,7 +6,7 @@ use gpui::{
     IntoElement, ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _,
     StyledText, Subscription, Window, div, prelude::FluentBuilder as _, px,
 };
-use wc_core::{Autostart, CloseBehavior, NavigationStyle};
+use wc_core::{Autostart, CloseBehavior, NavigationStyle, Preferences, backup};
 
 use super::{
     scaffold,
@@ -15,9 +15,10 @@ use super::{
 use crate::{
     assets::IconName,
     components::{
-        ScrollbarState, TextInput, TextInputEvent, icon, menu, menu_choice, popover, scroll_area,
-        select, switch,
+        ButtonStyle, ScrollbarState, TextInput, TextInputEvent, button, icon, menu, menu_choice,
+        popover, scroll_area, select, switch,
     },
+    files,
     i18n::Strings,
     settings::Settings,
     theme::Palette,
@@ -80,6 +81,10 @@ impl Section {
                 strings.close_behavior_body,
                 strings.close_to_tray,
                 strings.close_quit,
+                strings.backup_title,
+                strings.backup_body,
+                strings.transfer_export,
+                strings.transfer_import,
             ],
             Self::Shortcuts => vec![strings.shortcuts_subtitle],
         }
@@ -174,6 +179,10 @@ pub struct SettingsPage {
     /// A lista do comportamento ao fechar está aberta.
     choosing_close: bool,
     choosing_navigation: bool,
+    /// Configurações lidas de um arquivo, à espera de confirmação.
+    importing: Option<Preferences>,
+    /// O resultado da última exportação ou importação.
+    backup_notice: Option<fn(&Strings) -> &'static str>,
     scroll: ScrollbarState,
     section: Section,
     search: Entity<TextInput>,
@@ -197,6 +206,8 @@ impl SettingsPage {
             tray_flips: Flips::default(),
             choosing_close: false,
             choosing_navigation: false,
+            importing: None,
+            backup_notice: None,
             scroll: ScrollbarState::default(),
             section: Section::default(),
             search,
@@ -207,6 +218,8 @@ impl SettingsPage {
     /// Chamada ao entrar na página: começa em App, sem busca.
     pub fn open(&mut self, cx: &mut Context<Self>) {
         self.section = Section::default();
+        self.importing = None;
+        self.backup_notice = None;
         self.search.update(cx, |search, cx| search.clear(cx));
         self.reload(cx);
         cx.notify();
@@ -271,6 +284,129 @@ impl SettingsPage {
         if closed {
             cx.notify();
         }
+    }
+
+    fn export_settings(&mut self, cx: &mut Context<Self>) {
+        let text = backup::encode_settings(Settings::preferences(cx));
+        let saving = files::save("win-controlled-configuracoes.toml".into(), text, cx);
+        self.importing = None;
+        self.backup_notice = None;
+        cx.spawn(async move |this, cx| {
+            let Some(result) = saving.await else { return };
+            if let Err(error) = &result {
+                wc_core::log!("não foi possível exportar as configurações: {error}");
+            }
+            // A falha só ocorre se a página já foi destruída.
+            let _ = this.update(cx, |this, cx| {
+                this.backup_notice = Some(if result.is_ok() {
+                    |strings| strings.transfer_exported
+                } else {
+                    |strings| strings.transfer_export_error
+                });
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// Lê o arquivo; nada muda até a confirmação.
+    fn import_settings(&mut self, cx: &mut Context<Self>) {
+        let opening = files::open(cx);
+        self.importing = None;
+        self.backup_notice = None;
+        cx.spawn(async move |this, cx| {
+            let Some(result) = opening.await else { return };
+            let result = result.and_then(|text| backup::decode_settings(&text));
+            // A falha só ocorre se a página já foi destruída.
+            let _ = this.update(cx, |this, cx| {
+                match result {
+                    Ok(preferences) => this.importing = Some(preferences),
+                    Err(error) => {
+                        wc_core::log!("não foi possível importar as configurações: {error}");
+                        this.backup_notice = Some(|strings| strings.transfer_import_error);
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn finish_import(&mut self, accepted: bool, cx: &mut Context<Self>) {
+        if let Some(preferences) = self.importing.take()
+            && accepted
+        {
+            Settings::import(preferences, cx);
+            self.backup_notice = Some(|strings| strings.backup_done);
+        }
+        cx.notify();
+    }
+
+    fn render_backup(
+        &self,
+        strings: &'static Strings,
+        colors: Palette,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let buttons = if self.importing.is_some() {
+            [
+                button(
+                    "backup-confirm",
+                    strings.backup_confirm,
+                    ButtonStyle::Danger,
+                    true,
+                    colors,
+                    cx.listener(|this, _, _, cx| this.finish_import(true, cx)),
+                )
+                .into_any_element(),
+                button(
+                    "backup-cancel",
+                    strings.config_cancel,
+                    ButtonStyle::Secondary,
+                    true,
+                    colors,
+                    cx.listener(|this, _, _, cx| this.finish_import(false, cx)),
+                )
+                .into_any_element(),
+            ]
+        } else {
+            [
+                button(
+                    "backup-export",
+                    strings.transfer_export,
+                    ButtonStyle::Secondary,
+                    true,
+                    colors,
+                    cx.listener(|this, _, _, cx| this.export_settings(cx)),
+                )
+                .into_any_element(),
+                button(
+                    "backup-import",
+                    strings.transfer_import,
+                    ButtonStyle::Secondary,
+                    true,
+                    colors,
+                    cx.listener(|this, _, _, cx| this.import_settings(cx)),
+                )
+                .into_any_element(),
+            ]
+        };
+        let message = if self.importing.is_some() {
+            Some(strings.backup_warning)
+        } else {
+            self.backup_notice.map(|notice| notice(strings))
+        };
+        setting_row(
+            strings.backup_title,
+            strings.backup_body,
+            message,
+            &self.query(cx),
+            &[strings.transfer_export, strings.transfer_import],
+            colors,
+            div().flex().flex_none().gap(px(8.)).children(buttons),
+        )
     }
 
     fn toggle_navigation_menu(&mut self, cx: &mut Context<Self>) {
@@ -503,6 +639,7 @@ impl SettingsPage {
         );
         let navigation = self.render_navigation(strings, colors, window, cx);
         let close_behavior = self.render_close_behavior(strings, colors, window, cx);
+        let backup_row = self.render_backup(strings, colors, cx);
         div()
             .flex()
             .flex_col()
@@ -513,6 +650,7 @@ impl SettingsPage {
             .child(minimize_to_tray)
             .child(navigation)
             .child(close_behavior)
+            .child(backup_row)
     }
 }
 

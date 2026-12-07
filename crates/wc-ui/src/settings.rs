@@ -3,7 +3,8 @@
 use gpui::{App, BorrowAppContext as _, Global, WindowAppearance};
 use wc_core::{
     CloseBehavior, Controller, LanguagePreference, NavigationStyle, PagePreference, Preferences,
-    ThemePreference, WindowPlacement, preferences::PreferencesWriter, profile::ControllerProfiles,
+    ThemePreference, WindowPlacement, backup::merge_settings, preferences::PreferencesWriter,
+    profile::ControllerProfiles,
 };
 
 use crate::{
@@ -108,6 +109,13 @@ impl Settings {
                 Some(known) => *known = profiles,
                 None => all.push(profiles),
             }
+        });
+    }
+
+    /// Troca as configurações pelas de um arquivo exportado.
+    pub fn import(imported: Preferences, cx: &mut App) {
+        Self::update(cx, |preferences| {
+            *preferences = merge_settings(preferences, imported);
         });
     }
 

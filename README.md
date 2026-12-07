@@ -47,6 +47,9 @@ cargo run -p wc-app --example make_icon
 - Detalhes do controle escolhido: ID, fabricante, modelo, revisão e quantidade de
   botões e eixos, com teste ao vivo de analógicos, gatilhos, direcional e botões.
 - Um ponto em cada controle da lista fica verde enquanto ele recebe comandos.
+- Perfis exportados e importados por controle (importar só acrescenta) e
+  copiados de um controle para outro; em Configurações, backup de todas as
+  configurações e perfis (importar substitui, após confirmação).
 - Zona morta e alcance dos analógicos e mínimo e máximo dos gatilhos, com Salvar
   e Cancelar, em até 10 perfis por controle (o Padrão e mais nove), que podem ser
   renomeados, copiados, restaurados e excluídos. **Por enquanto os valores só

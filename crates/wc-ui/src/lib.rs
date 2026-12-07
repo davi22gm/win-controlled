@@ -6,6 +6,7 @@
 mod actions;
 mod assets;
 mod components;
+mod files;
 mod i18n;
 mod pages;
 mod settings;

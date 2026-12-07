@@ -4,6 +4,7 @@
 //! permite testar a lógica sem janela.
 
 pub mod autostart;
+pub mod backup;
 pub mod controller;
 pub mod files;
 pub mod input;
