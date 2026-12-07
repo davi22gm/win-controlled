@@ -2,10 +2,11 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod autostart;
+mod controllers;
 mod instance;
 mod tray;
 
-use std::process::ExitCode;
+use std::{process::ExitCode, sync::Arc};
 
 use wc_core::{
     Tray,
@@ -15,6 +16,7 @@ use wc_ui::DesktopLink;
 
 use crate::{
     autostart::{AUTOSTART_FLAG, WindowsAutostart},
+    controllers::{DeviceWatch, WindowsControllers},
     instance::Instance,
     tray::SystemTray,
 };
@@ -58,7 +60,15 @@ fn main() -> ExitCode {
     let tray = SystemTray::spawn(requests)
         .inspect_err(|error| wc_core::log!("sem ícone na bandeja: {error}"))
         .ok();
+    // Um só lugar no canal: os avisos de uma rajada viram uma releitura.
+    let (changes, controller_changes) = async_channel::bounded(1);
+    // Mantido até a interface fechar. Sem ele, resta o botão de atualizar.
+    let _watch = DeviceWatch::start(changes)
+        .inspect_err(|error| wc_core::log!("sem detecção de controles novos: {error}"))
+        .ok();
     let desktop = DesktopLink {
+        controllers: Arc::new(WindowsControllers),
+        controller_changes,
         autostarted: std::env::args().any(|argument| argument == AUTOSTART_FLAG),
         requests: received,
         tray: tray

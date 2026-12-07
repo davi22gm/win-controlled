@@ -4,12 +4,14 @@
 //! permite testar a lógica sem janela.
 
 pub mod autostart;
+pub mod controller;
 pub mod files;
 pub mod log;
 pub mod preferences;
 pub mod tray;
 
 pub use autostart::Autostart;
+pub use controller::{Connection, Controller, Controllers};
 pub use preferences::{
     CloseBehavior, LanguagePreference, NavigationStyle, PagePreference, Preferences,
     ThemePreference, WindowPlacement,

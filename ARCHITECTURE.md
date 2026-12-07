@@ -41,6 +41,10 @@ do GPUI Kit, não da Zed Industries). Para atualizar, suba junto o `channel` em
 
 ## Sistema
 
+- **Controles:** interfaces HID de joystick ou gamepad (`wc-app/src/controllers.rs`),
+  abertas sem leitura nem escrita. A conexão é deduzida em
+  `wc-core/src/controller.rs`; um receptor novo que apareça como cabo entra em
+  `DONGLES`. Chegadas e saídas vêm de `CM_Register_Notification`.
 - **Preferências:** `%APPDATA%\Win-Controlled\settings.toml`, ou o diretório em
   `WIN_CONTROLLED_CONFIG_DIR`. Gravação atômica em thread própria.
 - **Iniciar com o Windows:** valor `Win-Controlled` em
@@ -55,7 +59,7 @@ do GPUI Kit, não da Zed Industries). Para atualizar, suba junto o `channel` em
 
 | Item | Observação |
 | --- | --- |
-| Leitura do controle | 8BitDo Ultimate 2.4G pelo receptor; protocolo a validar no Windows. |
+| Configuração do controle | 8BitDo Ultimate 2.4G pelo receptor; protocolo a validar no Windows. |
 | Remapeamento e perfis | Com backup antes de gravar no controle. |
 | Gatilhos, analógicos e vibração | Início e fim de curso, zonas mortas, força. |
 | Atalhos | A seção existe em Configurações, sem lógica. |

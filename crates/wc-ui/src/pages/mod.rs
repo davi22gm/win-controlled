@@ -1,9 +1,6 @@
-//! Páginas navegáveis pelo menu.
-//!
-//! Uma página com estado, como a de configurações, tem módulo próprio e é uma
-//! `Entity`. Controles ainda tem só o cabeçalho; ganha um módulo
-//! quando tiver conteúdo.
+//! Páginas navegáveis pelo menu. Cada uma tem módulo próprio e é uma `Entity`.
 
+mod controls;
 mod search;
 mod settings;
 
@@ -12,6 +9,7 @@ use wc_core::PagePreference;
 
 use crate::{assets::IconName, i18n::Strings, theme::Palette};
 
+pub use controls::ControlsPage;
 pub use settings::SettingsPage;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -58,15 +56,13 @@ impl Page {
 
     pub fn render(
         self,
+        controls: &Entity<ControlsPage>,
         settings: &Entity<SettingsPage>,
-        strings: &'static Strings,
-        colors: Palette,
     ) -> AnyElement {
-        let subtitle = match self {
-            Self::Controls => strings.controls_subtitle,
-            Self::Settings => return settings.clone().into_any_element(),
-        };
-        scaffold(self.title(strings), subtitle, colors, div()).into_any_element()
+        match self {
+            Self::Controls => controls.clone().into_any_element(),
+            Self::Settings => settings.clone().into_any_element(),
+        }
     }
 }
 
@@ -76,18 +72,7 @@ fn scaffold(
     subtitle: &'static str,
     colors: Palette,
     content: impl gpui::IntoElement,
-) -> gpui::Div {
-    scaffold_with(title, subtitle, None, colors, content)
-}
-
-/// Como [`scaffold`], com controles à direita do título.
-fn scaffold_with(
-    title: &'static str,
-    subtitle: &'static str,
-    actions: Option<Div>,
-    colors: Palette,
-    content: impl gpui::IntoElement,
-) -> gpui::Div {
+) -> Div {
     div()
         .size_full()
         .p(px(28.))
@@ -120,8 +105,7 @@ fn scaffold_with(
                                 .text_color(colors.text_muted)
                                 .child(subtitle),
                         ),
-                )
-                .children(actions),
+                ),
         )
         .child(content)
 }

@@ -28,7 +28,7 @@ use crate::{
         title_bar_button, window_controls,
     },
     i18n::{Language, Strings},
-    pages::{Page, SettingsPage},
+    pages::{ControlsPage, Page, SettingsPage},
     settings::Settings,
     theme::Palette,
 };
@@ -45,6 +45,7 @@ enum Menu {
 
 pub struct Shell {
     page: Page,
+    controls_page: Entity<ControlsPage>,
     settings_page: Entity<SettingsPage>,
     open_menu: Option<Menu>,
     focus: FocusHandle,
@@ -111,7 +112,13 @@ impl Shell {
         });
 
         // Sem o identificador não há como esconder a janela; fechar a encerra.
-        let DesktopLink { requests, tray, .. } = desktop;
+        let DesktopLink {
+            controllers,
+            controller_changes,
+            requests,
+            tray,
+            ..
+        } = desktop;
         let tray = tray.zip(native_window(window));
         // Dorme até chegar um pedido de fora da janela.
         let request_task = cx.spawn_in(window, async move |this, cx| {
@@ -127,6 +134,7 @@ impl Shell {
 
         let shell = Self {
             page: start_page,
+            controls_page: cx.new(|cx| ControlsPage::new(controllers, controller_changes, cx)),
             settings_page: cx.new(|cx| SettingsPage::new(autostart, cx)),
             open_menu: None,
             focus,
@@ -164,9 +172,12 @@ impl Shell {
     fn dismiss(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.open_menu.is_some() {
             self.close_menu(cx);
-        } else if self.page == Page::Settings {
-            self.settings_page
-                .update(cx, |page, cx| page.close_menu(cx));
+        } else {
+            if self.page == Page::Settings {
+                self.settings_page
+                    .update(cx, |page, cx| page.close_menu(cx));
+            }
+            // Sai do campo de busca.
             window.focus(&self.focus, cx);
         }
     }
@@ -181,7 +192,7 @@ impl Render for Shell {
         // Um identificador por página reinicia a transição a cada navegação.
         let page = div()
             .size_full()
-            .child(self.page.render(&self.settings_page, strings, colors))
+            .child(self.page.render(&self.controls_page, &self.settings_page))
             .with_animation(
                 self.page.id(),
                 Animation::new(PAGE_FADE).with_easing(ease_out_quint()),

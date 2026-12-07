@@ -25,7 +25,8 @@ use gpui::{
     App, AppContext as _, Bounds, TitlebarOptions, WindowBounds, WindowOptions, point, px, size,
 };
 use wc_core::{
-    AppRequest, Autostart, Preferences, Tray, WindowPlacement, preferences::PreferencesWriter,
+    AppRequest, Autostart, Controllers, Preferences, Tray, WindowPlacement,
+    preferences::PreferencesWriter,
 };
 
 use crate::{assets::Assets, settings::Settings, shell::Shell};
@@ -34,6 +35,10 @@ pub const APP_NAME: &str = "Win-Controlled";
 
 /// Ligação da interface com a área de trabalho do sistema.
 pub struct DesktopLink {
+    /// Lê os controles ligados ao computador.
+    pub controllers: Arc<dyn Controllers>,
+    /// Avisa que um dispositivo entrou ou saiu.
+    pub controller_changes: Receiver<()>,
     /// O que o usuário pede de fora da janela.
     pub requests: Receiver<AppRequest>,
     /// O ícone na bandeja; `None` se não pôde ser criado.

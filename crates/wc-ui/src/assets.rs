@@ -29,10 +29,13 @@ macro_rules! icons {
 }
 
 icons! {
+    Bluetooth => "bluetooth",
+    Cable => "cable",
     Check => "check",
     ChevronDown => "chevron-down",
     Close => "close",
     Controller => "controller",
+    Dongle => "dongle",
     Globe => "globe",
     Keyboard => "keyboard",
     Logo => "logo",
@@ -40,6 +43,7 @@ icons! {
     Minimize => "minimize",
     Monitor => "monitor",
     Moon => "moon",
+    Refresh => "refresh",
     Restore => "restore",
     Settings => "settings",
     Sun => "sun",

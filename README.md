@@ -4,7 +4,7 @@ Configurador de controles para Windows, escrito em Rust, com interface em
 [GPUI](https://gpui.rs). A ideia é remapear botões, gerenciar perfis e ajustar
 gatilhos e analógicos, começando pelo 8BitDo Ultimate 2.4G.
 
-> Início de desenvolvimento: há apenas a base visual. Nenhum controle é lido ou
+> Início de desenvolvimento: os controles são listados, mas nada é lido deles nem
 > alterado ainda.
 
 ## Requisitos
@@ -37,7 +37,10 @@ cargo run -p wc-app --example make_icon
 
 ## O que há hoje
 
-- Tela Controles, ainda vazia.
+- Tela Controles: lista com busca dos controles ligados, o nome e a conexão
+  (Bluetooth, dongle ou cabo). A lista se atualiza quando um dispositivo entra
+  ou sai, e há um botão para atualizar. O Windows não diferencia um receptor de
+  um cabo: isso é deduzido do modelo e do nome do aparelho.
 - Configurações em duas colunas: à esquerda a busca e as seções App e Atalhos
   (esta ainda vazia).
 - Em App: iniciar automaticamente com o Windows, iniciar minimizado, minimizar
