@@ -51,8 +51,7 @@ do GPUI Kit, não da Zed Industries). Para atualizar, suba junto o `channel` em
   são lidos enquanto a página está na tela; cada um é fechado quando a página ou a janela sai da tela e antes de silenciar.
 - **Perfis:** `wc-core/src/profile.rs`, guardados em `controller_profiles` pelo
   identificador do controle. `Config::apply` ajusta uma leitura; hoje só o teste
-  ao vivo o usa. Fazer valer nos jogos exige gravar no controle (protocolo do
-  8BitDo) ou um controle virtual.
+  ao vivo o usa. Os perfis são locais; gravar no controle ficou para o futuro.
 - **Silenciar:** `pnputil /disable-device` no aparelho inteiro, elevado só nessa
   hora. O Windows para de listá-lo, então o app o guarda em
   `silenced_controllers` e confirma o estado antes de mostrá-lo. Sem driver de
@@ -72,8 +71,7 @@ do GPUI Kit, não da Zed Industries). Para atualizar, suba junto o `channel` em
 
 | Item | Observação |
 | --- | --- |
-| Configuração do controle | 8BitDo Ultimate 2.4G pelo receptor; protocolo a validar no Windows. |
-| Remapeamento e perfis | Com backup antes de gravar no controle. |
-| Gatilhos, analógicos e vibração | Início e fim de curso, zonas mortas, força. |
+| Perfil nativo do 8BitDo | Futuro. Hoje os perfis são locais do app. |
+| Remapeamento e vibração | Futuro. |
 | Atalhos | A seção existe em Configurações, sem lógica. |
 | Instalador | No estilo do app. |
