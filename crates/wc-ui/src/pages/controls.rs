@@ -5,7 +5,7 @@ use std::{sync::Arc, time::Duration};
 
 use async_channel::Receiver;
 use gpui::{
-    AppContext as _, ClickEvent, Context, Entity, InteractiveElement as _, IntoElement,
+    AppContext as _, ClickEvent, Context, Entity, Hsla, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _, Subscription, Task,
     Window, div, prelude::FluentBuilder as _, px,
 };
@@ -371,38 +371,45 @@ fn controller_item(
                 .min_w_0()
                 .flex()
                 .flex_col()
+                .gap(px(5.))
                 .child(div().truncate().child(controller.name.clone()))
                 .child(
                     div()
                         .flex()
-                        .items_center()
-                        .gap(px(5.))
-                        .text_size(px(11.5))
-                        .text_color(colors.text_muted)
-                        .child(icon(
-                            connection_icon(controller.connection),
-                            13.,
-                            colors.text_muted,
-                        ))
-                        .child(connection_label(controller.connection, strings)),
+                        .flex_wrap()
+                        .gap(px(6.))
+                        .child(
+                            chip(colors.border, colors.text_secondary)
+                                .child(icon(
+                                    connection_icon(controller.connection),
+                                    12.,
+                                    colors.text_secondary,
+                                ))
+                                .child(connection_label(controller.connection, strings)),
+                        )
+                        .when(controller.silenced, |chips| {
+                            chips.child(
+                                chip(colors.warning, colors.warning)
+                                    .child(strings.controls_silenced),
+                            )
+                        }),
                 ),
         )
-        .when(controller.silenced, |item| {
-            item.child(badge(strings.controls_silenced, colors))
-        })
 }
 
-fn badge(label: &'static str, colors: Palette) -> impl IntoElement {
+/// Etiqueta pequena com borda.
+fn chip(border: Hsla, text: Hsla) -> gpui::Div {
     div()
-        .flex_none()
-        .px(px(7.))
+        .flex()
+        .items_center()
+        .gap(px(5.))
+        .px(px(8.))
         .py(px(1.))
-        .rounded(px(6.))
+        .rounded_full()
         .border_1()
-        .border_color(colors.warning)
-        .text_size(px(10.5))
-        .text_color(colors.warning)
-        .child(label)
+        .border_color(border)
+        .text_size(px(11.))
+        .text_color(text)
 }
 
 /// O controle escolhido: nome e conexão.
