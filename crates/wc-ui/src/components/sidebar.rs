@@ -1,7 +1,6 @@
 use gpui::{
-    App, AppContext as _, ClickEvent, InteractiveElement as _, IntoElement, ParentElement as _,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
-    prelude::FluentBuilder as _, px,
+    App, ClickEvent, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Window, div, prelude::FluentBuilder as _, px,
 };
 
 use super::{SIDEBAR_WIDTH, Tooltip, icon};
@@ -35,7 +34,9 @@ pub fn sidebar_item(
                     .bg(colors.accent),
             )
         })
-        .child(
+        .child(Tooltip::new(
+            id,
+            label,
             div()
                 .id(id)
                 .size(px(40.))
@@ -48,7 +49,6 @@ pub fn sidebar_item(
                 .when(!active, |button| {
                     button.hover(|style| style.bg(colors.hover))
                 })
-                .tooltip(move |_, cx| cx.new(|_| Tooltip::new(label.clone())).into())
                 .on_click(on_click)
                 .child(icon(
                     name,
@@ -59,7 +59,7 @@ pub fn sidebar_item(
                         colors.text_muted
                     },
                 )),
-        )
+        ))
 }
 
 /// Aba de navegação da barra superior: ícone e nome, com o fundo marcado quando

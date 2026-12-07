@@ -1,4 +1,4 @@
-//! Botão de texto.
+//! Botões de texto e de ícone.
 
 use gpui::{
     App, ClickEvent, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -6,7 +6,8 @@ use gpui::{
     prelude::FluentBuilder as _, px,
 };
 
-use crate::theme::Palette;
+use super::{Tooltip, icon};
+use crate::{assets::IconName, theme::Palette};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ButtonStyle {
@@ -54,4 +55,37 @@ pub fn button(
                 .on_click(on_click)
         })
         .child(label.into())
+}
+
+/// Botão só com ícone, explicado por uma dica. Desligado, fica apagado e não
+/// responde.
+pub fn icon_button(
+    id: impl Into<ElementId>,
+    name: IconName,
+    tooltip: &'static str,
+    enabled: bool,
+    colors: Palette,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> impl IntoElement {
+    let id = id.into();
+    let button = div()
+        .id(id.clone())
+        .size(px(32.))
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(9.))
+        .border_1()
+        .border_color(colors.border)
+        .bg(colors.raised)
+        .when(!enabled, |button| button.opacity(0.4))
+        .when(enabled, |button| {
+            button
+                .cursor_pointer()
+                .hover(|style| style.bg(colors.hover))
+                .on_click(on_click)
+        })
+        .child(icon(name, 15., colors.text_secondary));
+    Tooltip::new(id, tooltip, button)
 }

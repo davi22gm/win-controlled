@@ -1,8 +1,7 @@
 //! A configuração do controle escolhido: o perfil, as faixas e o salvamento.
 
 use gpui::{
-    AppContext as _, Context, Div, InteractiveElement as _, ParentElement as _,
-    StatefulInteractiveElement as _, Styled as _, Window, div, prelude::FluentBuilder as _, px,
+    Context, Div, ParentElement as _, Styled as _, Window, div, prelude::FluentBuilder as _, px,
 };
 use wc_core::{
     Controller,
@@ -12,7 +11,9 @@ use wc_core::{
 use super::ControlsPage;
 use crate::{
     assets::IconName,
-    components::{ButtonStyle, Tooltip, button, icon, menu, menu_item, popover, select, slider},
+    components::{
+        ButtonStyle, Tooltip, button, icon_button, menu, menu_item, popover, select, slider,
+    },
     i18n::Strings,
     settings::Settings,
     theme::Palette,
@@ -23,9 +24,30 @@ const SELECT_WIDTH: f32 = 200.;
 /// O nome mostrado: o padrão não tem nome guardado.
 pub fn profile_name(profiles: &ControllerProfiles, index: usize, strings: &Strings) -> String {
     match profiles.profiles.get(index) {
-        Some(profile) if index > 0 => profile.name.clone(),
+        Some(profile) if !profile.is_default() => profile.name.clone(),
         _ => strings.profile_default.to_string(),
     }
+}
+
+/// O nome precedido da posição: "1. Padrão".
+fn numbered(profiles: &ControllerProfiles, index: usize, strings: &Strings) -> String {
+    format!("{}. {}", index + 1, profile_name(profiles, index, strings))
+}
+
+/// A posição do perfil na lista, num quadrado antes do nome.
+pub fn number_chip(index: usize, colors: Palette) -> Div {
+    div()
+        .size(px(18.))
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(5.))
+        .border_1()
+        .border_color(colors.text_muted.opacity(0.45))
+        .text_size(px(10.5))
+        .text_color(colors.text_secondary)
+        .child((index + 1).to_string())
 }
 
 impl ControlsPage {
@@ -155,7 +177,7 @@ impl ControlsPage {
         let id = profiles.controller.clone();
         let trigger = select(
             "profile-select",
-            profile_name(&profiles, profiles.selected, strings).into(),
+            numbered(&profiles, profiles.selected, strings).into(),
             self.profile_menu,
             colors,
             cx.listener(move |this, _, _, cx| {
@@ -169,7 +191,7 @@ impl ControlsPage {
                 menu_item(
                     ("profile", index),
                     None,
-                    profile_name(&profiles, index, strings),
+                    numbered(&profiles, index, strings),
                     index == profiles.selected,
                     colors,
                     cx.listener(move |this, _, _, cx| {
@@ -208,26 +230,14 @@ impl ControlsPage {
             })
         });
         let target = id.clone();
-        let manage = div()
-            .id("profile-manage")
-            .size(px(32.))
-            .flex_none()
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded(px(9.))
-            .border_1()
-            .border_color(colors.border)
-            .bg(colors.raised)
-            .tooltip(move |_, cx| cx.new(|_| Tooltip::new(strings.profile_manage)).into())
-            .when(edited, |button| button.opacity(0.4))
-            .when(!edited, |button| {
-                button
-                    .cursor_pointer()
-                    .hover(|style| style.bg(colors.hover))
-                    .on_click(cx.listener(move |this, _, _, cx| this.manage(target.clone(), cx)))
-            })
-            .child(icon(IconName::Settings, 16., colors.text_secondary));
+        let manage = icon_button(
+            "profile-manage",
+            IconName::Settings,
+            strings.profile_manage,
+            !edited,
+            colors,
+            cx.listener(move |this, _, _, cx| this.manage(target.clone(), cx)),
+        );
 
         let label = if self.changing.as_deref() == Some(controller.id.as_str()) {
             strings.controls_waiting
@@ -238,20 +248,18 @@ impl ControlsPage {
         };
         let target = controller.clone();
         // A explicação aparece ao pousar o ponteiro sobre o botão.
-        let silence = div()
-            .id("controls-silence-help")
-            .tooltip(move |_, cx| {
-                cx.new(|_| Tooltip::new(strings.controls_silence_body))
-                    .into()
-            })
-            .child(button(
+        let silence = Tooltip::new(
+            "controls-silence-help",
+            strings.controls_silence_body,
+            button(
                 "controls-silence",
                 label,
                 ButtonStyle::Secondary,
                 self.changing.is_none(),
                 colors,
                 cx.listener(move |this, _, _, cx| this.toggle_silenced(target.clone(), cx)),
-            ));
+            ),
+        );
 
         let target = id.clone();
         let cancel = button(

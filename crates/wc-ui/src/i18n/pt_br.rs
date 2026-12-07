@@ -60,6 +60,8 @@ pub const STRINGS: Strings = Strings {
     profile_reset_question: "Restaurar valores?",
     profile_delete_question: "Excluir perfil?",
     profile_name_hint: "Nome do perfil",
+    profile_search: "Buscar perfil",
+    profile_no_results: "Nenhum perfil encontrado.",
     transfer_export: "Exportar",
     transfer_import: "Importar",
     transfer_send: "Enviar",

@@ -146,7 +146,7 @@ impl Config {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Profile {
-    /// Vazio no perfil padrão, cujo nome é o do idioma.
+    /// Vazio só no perfil padrão, cujo nome é o do idioma.
     pub name: String,
     pub config: Config,
 }
@@ -159,8 +159,15 @@ pub struct Imported {
     pub left_out: usize,
 }
 
-/// Os perfis de um controle. O primeiro é o padrão, que não pode ser excluído
-/// nem renomeado.
+impl Profile {
+    /// O padrão não pode ser excluído nem renomeado.
+    pub fn is_default(&self) -> bool {
+        self.name.is_empty()
+    }
+}
+
+/// Os perfis de um controle, na ordem escolhida pelo usuário. Um deles é o
+/// padrão.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ControllerProfiles {
@@ -190,8 +197,9 @@ impl ControllerProfiles {
     #[must_use]
     pub fn fixed(mut self) -> Self {
         self.profiles.truncate(MAX_PROFILES);
-        if self.profiles.is_empty() {
-            self.profiles.push(Profile::default());
+        if !self.profiles.iter().any(Profile::is_default) {
+            self.profiles.truncate(MAX_PROFILES - 1);
+            self.profiles.insert(0, Profile::default());
         }
         for profile in &mut self.profiles {
             profile.config = profile.config.fixed();
@@ -276,7 +284,7 @@ impl ControllerProfiles {
     pub fn rename(&mut self, index: usize, name: &str) -> bool {
         let name: String = name.trim().chars().take(MAX_NAME).collect();
         match self.profiles.get_mut(index) {
-            Some(profile) if index > 0 && !name.is_empty() => {
+            Some(profile) if !profile.is_default() && !name.is_empty() => {
                 profile.name = name;
                 true
             }
@@ -285,16 +293,36 @@ impl ControllerProfiles {
     }
 
     pub fn remove(&mut self, index: usize) {
-        if index == 0 || index >= self.profiles.len() {
+        if self.profiles.get(index).is_none_or(Profile::is_default) {
             return;
         }
         self.profiles.remove(index);
         // Excluído o que estava em uso, volta-se ao padrão.
         if self.selected == index {
-            self.selected = 0;
+            let default = self.profiles.iter().position(Profile::is_default);
+            self.selected = default.unwrap_or(0);
         } else if self.selected > index {
             self.selected -= 1;
         }
+    }
+
+    /// Leva o perfil de `from` para a posição `to`. O perfil em uso continua o
+    /// mesmo.
+    pub fn reorder(&mut self, from: usize, to: usize) {
+        if from >= self.profiles.len() || to >= self.profiles.len() {
+            return;
+        }
+        let profile = self.profiles.remove(from);
+        self.profiles.insert(to, profile);
+        self.selected = if self.selected == from {
+            to
+        } else if from < self.selected && to >= self.selected {
+            self.selected - 1
+        } else if from > self.selected && to <= self.selected {
+            self.selected + 1
+        } else {
+            self.selected
+        };
     }
 
     /// Devolve o perfil aos valores padrão.
@@ -388,6 +416,27 @@ mod tests {
                 left_out: 3
             }
         );
+    }
+
+    #[test]
+    fn reordering_keeps_the_profile_in_use_and_the_default_protected() {
+        let mut all = ControllerProfiles::new("a".into());
+        all.create("P");
+        all.create("P");
+        all.select(1);
+        for (from, to) in [(0, 2), (2, 0), (1, 2), (0, 1)] {
+            all.reorder(from, to);
+            assert_eq!(all.current().name, "P 2", "{from} -> {to}");
+        }
+        all.reorder(0, 9);
+        let at = all.profiles.iter().position(Profile::is_default).unwrap();
+        all.remove(at);
+        assert!(!all.rename(at, "Outro"));
+        assert_eq!(all.profiles.len(), 3);
+
+        all.select(0);
+        all.remove(0);
+        assert!(all.current().is_default());
     }
 
     #[test]

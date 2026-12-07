@@ -60,6 +60,8 @@ pub const STRINGS: Strings = Strings {
     profile_reset_question: "Reset values?",
     profile_delete_question: "Delete profile?",
     profile_name_hint: "Profile name",
+    profile_search: "Search profiles",
+    profile_no_results: "No profile found.",
     transfer_export: "Export",
     transfer_import: "Import",
     transfer_send: "Send",

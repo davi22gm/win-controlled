@@ -47,6 +47,7 @@ cargo run -p wc-app --example make_icon
 - Detalhes do controle escolhido: ID, fabricante, modelo, revisão e quantidade de
   botões e eixos, com teste ao vivo de analógicos, gatilhos, direcional e botões.
 - Um ponto em cada controle da lista fica verde enquanto ele recebe comandos.
+- Os perfis são numerados e podem ser reordenados arrastando no modal.
 - Perfis exportados e importados por controle (importar só acrescenta) e
   copiados de um controle para outro; em Configurações, backup de todas as
   configurações e perfis (importar substitui, após confirmação).

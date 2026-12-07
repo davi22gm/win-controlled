@@ -28,9 +28,11 @@ fn outgoing(id: &str, index: Option<usize>, cx: &Context<ControlsPage>) -> Vec<P
         .enumerate()
         .filter(|(at, _)| index.is_none_or(|index| index == *at))
         // Levando todos, um padrão intocado não tem o que acrescentar.
-        .filter(|(at, profile)| index.is_some() || *at > 0 || profile.config != Default::default())
+        .filter(|(_, profile)| {
+            index.is_some() || !profile.is_default() || profile.config != Default::default()
+        })
         .map(|(at, profile)| Profile {
-            name: if at == 0 {
+            name: if profile.is_default() {
                 format!(
                     "{} ({})",
                     strings.profile_default, strings.profile_copy_suffix
@@ -94,11 +96,11 @@ impl ControlsPage {
                 let notice = match result {
                     Ok(mut incoming) => {
                         // O padrão do arquivo vira um perfil comum.
-                        if let Some(first) = incoming.first_mut()
-                            && first.name.is_empty()
-                            && first.config != Default::default()
+                        if let Some(default) =
+                            incoming.iter_mut().find(|profile| profile.is_default())
+                            && default.config != Default::default()
                         {
-                            first.name = format!(
+                            default.name = format!(
                                 "{} ({})",
                                 strings.profile_default, strings.transfer_imported
                             );

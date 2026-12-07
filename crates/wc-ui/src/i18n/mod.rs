@@ -131,6 +131,8 @@ pub struct Strings {
     pub profile_reset_question: &'static str,
     pub profile_delete_question: &'static str,
     pub profile_name_hint: &'static str,
+    pub profile_search: &'static str,
+    pub profile_no_results: &'static str,
     pub transfer_export: &'static str,
     pub transfer_import: &'static str,
     pub transfer_send: &'static str,

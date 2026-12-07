@@ -160,6 +160,9 @@ pub struct ControlsPage {
     /// O campo de renomear um perfil.
     rename: Entity<TextInput>,
     _rename: Subscription,
+    /// A busca do modal de perfis.
+    profile_search: Entity<TextInput>,
+    _profile_search: Subscription,
     /// Quantas leituras já houve; cada uma reinicia o giro.
     reads: usize,
     /// O giro em andamento.
@@ -199,7 +202,11 @@ impl ControlsPage {
                 this.finish_rename(cx);
             }
         });
+        let profile_search = cx.new(|cx| TextInput::new(|strings| strings.profile_search, cx));
+        let filtering = cx.subscribe(&profile_search, |_, _, _: &TextInputEvent, cx| cx.notify());
         let mut page = Self {
+            profile_search,
+            _profile_search: filtering,
             drafts: HashMap::new(),
             dragging: None,
             profile_menu: false,
@@ -475,9 +482,9 @@ impl Render for ControlsPage {
             .border_color(colors.border)
             .cursor_pointer()
             .hover(|style| style.bg(colors.hover))
-            .tooltip(move |_, cx| cx.new(|_| Tooltip::new(strings.controls_refresh)).into())
             .on_click(cx.listener(|this, _, _, cx| this.reload(cx)))
             .child(arrows);
+        let refresh = Tooltip::new("controls-refresh", strings.controls_refresh, refresh);
 
         let list = div()
             .w(px(LIST_WIDTH))
