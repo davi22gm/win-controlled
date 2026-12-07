@@ -36,8 +36,6 @@ pub const STRINGS: Strings = Strings {
     test_right_stick: "Analógico direito",
     test_axis: "Eixo",
     config_title: "Configuração",
-    config_left_trigger: "Gatilho esquerdo (LT)",
-    config_right_trigger: "Gatilho direito (RT)",
     config_dead_zone: "Zona morta",
     config_reach: "Alcance",
     config_min: "Mínimo",

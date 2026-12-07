@@ -12,7 +12,8 @@ use super::ControlsPage;
 use crate::{
     assets::IconName,
     components::{
-        ButtonStyle, Tooltip, button, icon_button, menu, menu_item, popover, select, slider,
+        ButtonStyle, Tooltip, button, icon_button, menu, menu_item, popover, range_bar, select,
+        slider,
     },
     i18n::Strings,
     settings::Settings,
@@ -124,19 +125,12 @@ impl ControlsPage {
         let id = controller.id.as_str();
         let config = self.config(id, cx);
 
-        let rows = Part::ALL.map(|part| {
+        let rows = [Part::LeftStick, Part::RightStick].map(|part| {
             let name = match part {
                 Part::LeftStick => strings.test_left_stick,
-                Part::RightStick => strings.test_right_stick,
-                Part::LeftTrigger => strings.config_left_trigger,
-                Part::RightTrigger => strings.config_right_trigger,
+                _ => strings.test_right_stick,
             };
-            let (low, high) = match part {
-                Part::LeftStick | Part::RightStick => {
-                    (strings.config_dead_zone, strings.config_reach)
-                }
-                Part::LeftTrigger | Part::RightTrigger => (strings.config_min, strings.config_max),
-            };
+            let (low, high) = (strings.config_dead_zone, strings.config_reach);
             let range = config.range(part);
             let low = self.range_row(id, part, false, low, range.min, colors, cx);
             let high = self.range_row(id, part, true, high, range.max, colors, cx);
@@ -160,6 +154,83 @@ impl ControlsPage {
                     .text_color(colors.warning)
                     .child(strings.config_preview_only),
             )
+    }
+
+    /// Os gatilhos: o aperto do aparelho em cada barra, os pontos de mínimo e
+    /// máximo sobre ela e, ao lado, quanto isso vale com eles. `pressed` é o
+    /// curso lido, de 0 a 1.
+    pub(super) fn render_triggers(
+        &self,
+        id: &str,
+        pressed: &[f32],
+        strings: &'static Strings,
+        colors: Palette,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let config = self.config(id, cx);
+        let bars = [Part::LeftTrigger, Part::RightTrigger]
+            .into_iter()
+            .zip(pressed)
+            .map(|(part, &value)| {
+                let name = match part {
+                    Part::LeftTrigger => "LT",
+                    _ => "RT",
+                };
+                let range = config.range(part);
+                let dragging = self
+                    .dragging
+                    .filter(|(dragged, _)| *dragged == part)
+                    .map(|(_, upper)| upper);
+                let target = id.to_string();
+                let page = cx.weak_entity();
+                let release = page.clone();
+                let bar = range_bar(
+                    value,
+                    range,
+                    dragging,
+                    colors,
+                    move |upper, value, _, cx| {
+                        // A falha só ocorre se a página já foi destruída.
+                        let _ = page.update(cx, |page, cx| {
+                            page.set_value(&target, part, upper, value, cx);
+                        });
+                    },
+                    move |_, cx| {
+                        let _ = release.update(cx, |page, cx| {
+                            if page.dragging.take().is_some() {
+                                cx.notify();
+                            }
+                        });
+                    },
+                );
+                let small = |color| div().text_size(px(11.5)).text_color(color);
+                div()
+                    .flex()
+                    .flex_col()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(10.))
+                            .child(small(colors.text_secondary).w(px(20.)).child(name))
+                            .child(bar)
+                            .child(
+                                small(colors.text)
+                                    .w(px(36.))
+                                    .child(format!("{:.0}%", range.apply(value) * 100.)),
+                            ),
+                    )
+                    .child(small(colors.text_muted).pl(px(30.)).child(format!(
+                        "{}: {}% · {}: {}%",
+                        strings.config_min, range.min, strings.config_max, range.max
+                    )))
+            });
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(8.))
+            .max_w(px(460.))
+            .children(bars)
     }
 
     /// Perfil, gerenciar, silenciar e, à direita, cancelar e salvar. Com

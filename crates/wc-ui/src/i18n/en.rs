@@ -36,8 +36,6 @@ pub const STRINGS: Strings = Strings {
     test_right_stick: "Right stick",
     test_axis: "Axis",
     config_title: "Configuration",
-    config_left_trigger: "Left trigger (LT)",
-    config_right_trigger: "Right trigger (RT)",
     config_dead_zone: "Dead zone",
     config_reach: "Outer limit",
     config_min: "Minimum",

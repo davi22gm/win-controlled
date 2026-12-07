@@ -514,24 +514,43 @@ impl Render for ControlsPage {
             );
 
         let content = current.map(|controller| {
-            let test = self.live.get(&controller.id);
+            let input = self
+                .live
+                .get(&controller.id)
+                .and_then(|live| live.input.clone());
+            let failed = self
+                .live
+                .get(&controller.id)
+                .is_some_and(|live| live.failed);
             let note = |text| div().text_color(colors.text_muted).child(text);
-            let test = match test {
-                _ if controller.silenced => note(strings.test_silenced),
-                Some(Live {
-                    input: Some(input), ..
-                }) => div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(12.))
-                    .child(note_counts(input, strings, colors))
-                    .child(live::test(
-                        &self.config(&controller.id, cx).apply(input),
-                        strings,
-                        colors,
-                    )),
-                Some(Live { failed: true, .. }) => note(strings.test_error),
-                _ => div(),
+            let test = match input {
+                Some(input) if !controller.silenced => {
+                    let triggers =
+                        self.render_triggers(&controller.id, &input.triggers, strings, colors, cx);
+                    let adjusted = self.config(&controller.id, cx).apply(&input);
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(12.))
+                        .child(note_counts(&input, strings, colors))
+                        .child(live::test(&adjusted, triggers, strings, colors))
+                }
+                _ => {
+                    // Sem leitura, os limites dos gatilhos ainda podem ser editados.
+                    let message = if controller.silenced {
+                        Some(note(strings.test_silenced))
+                    } else {
+                        failed.then(|| note(strings.test_error))
+                    };
+                    let triggers =
+                        self.render_triggers(&controller.id, &[0., 0.], strings, colors, cx);
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(12.))
+                        .children(message)
+                        .child(triggers)
+                }
             };
             let actions = self.render_actions(controller, strings, colors, window, cx);
             let settings = self.render_config(controller, strings, colors, cx);

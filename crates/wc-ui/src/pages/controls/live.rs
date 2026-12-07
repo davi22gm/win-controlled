@@ -15,17 +15,14 @@ const XBOX: [&str; 11] = [
     "A", "B", "X", "Y", "LB", "RB", "Back", "Start", "LS", "RS", "Guide",
 ];
 
-pub fn test(input: &Input, strings: &'static Strings, colors: Palette) -> Div {
+/// `triggers` são as barras editáveis dos gatilhos.
+pub fn test(input: &Input, triggers: Div, strings: &'static Strings, colors: Palette) -> Div {
     let sticks = input.sticks.iter().enumerate().map(|(index, &position)| {
         let name = match index {
             0 => strings.test_left_stick,
             _ => strings.test_right_stick,
         };
         stick(name, position, colors)
-    });
-    let triggers = input.triggers.iter().enumerate().map(|(index, &value)| {
-        let name = if index == 0 { "LT" } else { "RT" };
-        bar(name.into(), value, colors)
     });
     let axes = input.axes.iter().enumerate().map(|(index, &value)| {
         let name = format!("{} {}", strings.test_axis, index + 1);
@@ -57,7 +54,7 @@ pub fn test(input: &Input, strings: &'static Strings, colors: Palette) -> Div {
                 .flex()
                 .flex_col()
                 .gap(px(8.))
-                .children(triggers)
+                .child(triggers)
                 .children(axes),
         )
         .children(dpad)

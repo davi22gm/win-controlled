@@ -107,8 +107,6 @@ pub struct Strings {
     pub test_right_stick: &'static str,
     pub test_axis: &'static str,
     pub config_title: &'static str,
-    pub config_left_trigger: &'static str,
-    pub config_right_trigger: &'static str,
     pub config_dead_zone: &'static str,
     pub config_reach: &'static str,
     pub config_min: &'static str,

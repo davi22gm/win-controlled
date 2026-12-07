@@ -51,8 +51,8 @@ cargo run -p wc-app --example make_icon
 - Perfis exportados e importados por controle (importar só acrescenta) e
   copiados de um controle para outro; em Configurações, backup de todas as
   configurações e perfis (importar substitui, após confirmação).
-- Zona morta e alcance dos analógicos e mínimo e máximo dos gatilhos, com Salvar
-  e Cancelar, em até 10 perfis por controle (o Padrão e mais nove), que podem ser
+- Zona morta e alcance dos analógicos (sliders) e mínimo e máximo dos gatilhos
+  (pontos arrastáveis na barra do próprio teste; dois cliques os restauram), com Salvar e Cancelar, em até 10 perfis por controle (o Padrão e mais nove), que podem ser
   renomeados, copiados, restaurados e excluídos. **Por enquanto os valores só
   valem no teste ao vivo**: nada é gravado no controle nem muda nos jogos.
 - Configurações em duas colunas: à esquerda a busca e as seções App e Atalhos
