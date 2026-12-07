@@ -9,6 +9,7 @@ pub mod files;
 pub mod input;
 pub mod log;
 pub mod preferences;
+pub mod profile;
 pub mod tray;
 
 pub use autostart::Autostart;

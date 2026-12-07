@@ -1,0 +1,343 @@
+//! Os perfis de configuração de cada controle: zonas mortas dos analógicos e
+//! curso dos gatilhos.
+
+use serde::{Deserialize, Serialize};
+
+use crate::input::{Input, Stick};
+
+/// Quantos perfis um controle pode ter, contando o padrão.
+pub const MAX_PROFILES: usize = 10;
+/// Tamanho máximo do nome de um perfil, em caracteres.
+pub const MAX_NAME: usize = 40;
+
+/// O trecho útil de um analógico ou gatilho, em porcentagem do curso: abaixo de
+/// `min` nada acontece, e `max` já vale o curso inteiro. `min` é sempre menor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Range {
+    pub min: u8,
+    pub max: u8,
+}
+
+impl Default for Range {
+    fn default() -> Self {
+        Self { min: 0, max: 100 }
+    }
+}
+
+impl Range {
+    #[must_use]
+    pub fn with_min(self, min: u8) -> Self {
+        Self {
+            min: min.min(self.max.saturating_sub(1)),
+            ..self
+        }
+    }
+
+    #[must_use]
+    pub fn with_max(self, max: u8) -> Self {
+        Self {
+            max: max.clamp(self.min.saturating_add(1), 100),
+            ..self
+        }
+    }
+
+    /// Um valor de 0 a 1 do aparelho, já com o curso ajustado.
+    pub fn apply(self, value: f32) -> f32 {
+        let (min, max) = (f32::from(self.min) / 100., f32::from(self.max) / 100.);
+        ((value - min) / (max - min)).clamp(0., 1.)
+    }
+
+    /// Corrige um valor editado à mão no arquivo.
+    fn fixed(self) -> Self {
+        let max = self.max.clamp(1, 100);
+        Self {
+            min: self.min.min(max - 1),
+            max,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Part {
+    LeftStick,
+    RightStick,
+    LeftTrigger,
+    RightTrigger,
+}
+
+impl Part {
+    pub const ALL: [Self; 4] = [
+        Self::LeftStick,
+        Self::RightStick,
+        Self::LeftTrigger,
+        Self::RightTrigger,
+    ];
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Config {
+    pub left_stick: Range,
+    pub right_stick: Range,
+    pub left_trigger: Range,
+    pub right_trigger: Range,
+}
+
+impl Config {
+    pub fn range(&self, part: Part) -> Range {
+        match part {
+            Part::LeftStick => self.left_stick,
+            Part::RightStick => self.right_stick,
+            Part::LeftTrigger => self.left_trigger,
+            Part::RightTrigger => self.right_trigger,
+        }
+    }
+
+    pub fn set(&mut self, part: Part, range: Range) {
+        *match part {
+            Part::LeftStick => &mut self.left_stick,
+            Part::RightStick => &mut self.right_stick,
+            Part::LeftTrigger => &mut self.left_trigger,
+            Part::RightTrigger => &mut self.right_trigger,
+        } = range;
+    }
+
+    /// A leitura como ficaria com esta configuração.
+    pub fn apply(&self, input: &Input) -> Input {
+        let mut adjusted = input.clone();
+        for (stick, range) in adjusted
+            .sticks
+            .iter_mut()
+            .zip([self.left_stick, self.right_stick])
+        {
+            // A zona morta é um círculo: vale a distância do centro.
+            let length = stick.x.hypot(stick.y);
+            let scale = if length > 0. {
+                range.apply(length) / length
+            } else {
+                0.
+            };
+            *stick = Stick {
+                x: (stick.x * scale).clamp(-1., 1.),
+                y: (stick.y * scale).clamp(-1., 1.),
+            };
+        }
+        for (trigger, range) in adjusted
+            .triggers
+            .iter_mut()
+            .zip([self.left_trigger, self.right_trigger])
+        {
+            *trigger = range.apply(*trigger);
+        }
+        adjusted
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Profile {
+    /// Vazio no perfil padrão, cujo nome é o do idioma.
+    pub name: String,
+    pub config: Config,
+}
+
+/// Os perfis de um controle. O primeiro é o padrão, que não pode ser excluído
+/// nem renomeado.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ControllerProfiles {
+    /// O identificador do controle.
+    pub controller: String,
+    /// O perfil em uso.
+    pub selected: usize,
+    pub profiles: Vec<Profile>,
+}
+
+impl Default for ControllerProfiles {
+    fn default() -> Self {
+        Self::new(String::new())
+    }
+}
+
+impl ControllerProfiles {
+    pub fn new(controller: String) -> Self {
+        Self {
+            controller,
+            selected: 0,
+            profiles: vec![Profile::default()],
+        }
+    }
+
+    /// Corrige o que veio do arquivo.
+    #[must_use]
+    pub fn fixed(mut self) -> Self {
+        self.profiles.truncate(MAX_PROFILES);
+        if self.profiles.is_empty() {
+            self.profiles.push(Profile::default());
+        }
+        for profile in &mut self.profiles {
+            for part in Part::ALL {
+                let range = profile.config.range(part).fixed();
+                profile.config.set(part, range);
+            }
+        }
+        self.selected = self.selected.min(self.profiles.len() - 1);
+        self
+    }
+
+    pub fn current(&self) -> &Profile {
+        &self.profiles[self.selected.min(self.profiles.len() - 1)]
+    }
+
+    pub fn is_full(&self) -> bool {
+        self.profiles.len() >= MAX_PROFILES
+    }
+
+    pub fn select(&mut self, index: usize) {
+        if index < self.profiles.len() {
+            self.selected = index;
+        }
+    }
+
+    /// Cria um perfil com os valores padrão, chamado `base` e o primeiro número
+    /// livre, e passa a usá-lo.
+    pub fn create(&mut self, base: &str) {
+        if self.is_full() {
+            return;
+        }
+        let name = (2..)
+            .map(|number| format!("{base} {number}"))
+            .find(|name| self.profiles.iter().all(|profile| profile.name != *name))
+            .unwrap_or_default();
+        self.add(name, Config::default());
+    }
+
+    /// Copia o perfil `index` com o nome `name` e passa a usar a cópia.
+    pub fn duplicate(&mut self, index: usize, name: &str) {
+        if let Some(config) = self.profiles.get(index).map(|profile| profile.config)
+            && !self.is_full()
+        {
+            self.add(name.chars().take(MAX_NAME).collect(), config);
+        }
+    }
+
+    fn add(&mut self, name: String, config: Config) {
+        self.profiles.push(Profile { name, config });
+        self.selected = self.profiles.len() - 1;
+    }
+
+    /// Falso se o nome está em branco ou o perfil não pode ser renomeado.
+    pub fn rename(&mut self, index: usize, name: &str) -> bool {
+        let name: String = name.trim().chars().take(MAX_NAME).collect();
+        match self.profiles.get_mut(index) {
+            Some(profile) if index > 0 && !name.is_empty() => {
+                profile.name = name;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    pub fn remove(&mut self, index: usize) {
+        if index == 0 || index >= self.profiles.len() {
+            return;
+        }
+        self.profiles.remove(index);
+        // Excluído o que estava em uso, volta-se ao padrão.
+        if self.selected == index {
+            self.selected = 0;
+        } else if self.selected > index {
+            self.selected -= 1;
+        }
+    }
+
+    /// Devolve o perfil aos valores padrão.
+    pub fn reset(&mut self, index: usize) {
+        if let Some(profile) = self.profiles.get_mut(index) {
+            profile.config = Config::default();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_range_stretches_the_useful_travel() {
+        let range = Range { min: 20, max: 80 };
+        assert_eq!(range.apply(0.1), 0.);
+        assert!((range.apply(0.5) - 0.5).abs() < 1e-6);
+        assert_eq!(range.apply(0.9), 1.);
+        assert_eq!(range.with_min(90).min, 79);
+        assert_eq!(range.with_max(5).max, 21);
+    }
+
+    #[test]
+    fn the_stick_dead_zone_is_a_circle() {
+        let config = Config {
+            left_stick: Range { min: 50, max: 100 },
+            ..Config::default()
+        };
+        let input = Input {
+            sticks: vec![Stick { x: 0.3, y: 0.3 }, Stick { x: 0.3, y: 0. }],
+            ..Input::default()
+        };
+        let adjusted = config.apply(&input);
+        assert_eq!(adjusted.sticks[0], Stick::default());
+        assert!((adjusted.sticks[1].x - 0.3).abs() < 1e-6);
+    }
+
+    #[test]
+    fn up_to_ten_profiles_with_unused_names() {
+        let mut all = ControllerProfiles::new("a".into());
+        for _ in 0..20 {
+            all.create("Perfil");
+        }
+        assert_eq!(all.profiles.len(), MAX_PROFILES);
+        assert_eq!(all.profiles[1].name, "Perfil 2");
+        assert_eq!(all.selected, 9);
+
+        all.remove(1);
+        all.create("Perfil");
+        assert_eq!(all.current().name, "Perfil 2");
+    }
+
+    #[test]
+    fn the_default_profile_stays() {
+        let mut all = ControllerProfiles::new("a".into());
+        all.create("Perfil");
+        assert!(!all.rename(0, "Outro"));
+        assert!(!all.rename(1, "  "));
+        assert!(all.rename(1, " FPS "));
+        all.duplicate(1, "FPS (cópia)");
+        all.select(1);
+        all.remove(0);
+        all.remove(1);
+        assert_eq!(all.selected, 0);
+        assert_eq!(all.profiles.len(), 2);
+        assert_eq!(all.profiles[1].name, "FPS (cópia)");
+    }
+
+    #[test]
+    fn a_hand_edited_file_is_corrected() {
+        let broken = ControllerProfiles {
+            controller: "a".into(),
+            selected: 7,
+            profiles: vec![Profile {
+                name: String::new(),
+                config: Config {
+                    left_trigger: Range { min: 200, max: 0 },
+                    ..Config::default()
+                },
+            }],
+        };
+        let fixed = broken.fixed();
+        assert_eq!(fixed.selected, 0);
+        assert_eq!(
+            fixed.current().config.left_trigger,
+            Range { min: 0, max: 1 }
+        );
+    }
+}

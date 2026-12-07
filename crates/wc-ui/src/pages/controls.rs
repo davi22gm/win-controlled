@@ -7,7 +7,9 @@ use std::{
     time::{Duration, Instant},
 };
 
+mod config;
 mod live;
+mod manage;
 
 use async_channel::Receiver;
 use gpui::{
@@ -20,6 +22,7 @@ use wc_core::{
     Connection, Controller, Controllers,
     controller::with_silenced,
     input::{Input, vendor_name},
+    profile::{Config, Part},
 };
 
 use super::{scaffold, search::matches};
@@ -146,6 +149,16 @@ pub struct ControlsPage {
     /// O controle cuja última mudança falhou.
     refused: Option<String>,
     search: Entity<TextInput>,
+    /// O que foi mexido e ainda não salvo, por controle.
+    drafts: HashMap<String, Config>,
+    /// A faixa sendo arrastada; verdadeiro para o limite de cima.
+    dragging: Option<(Part, bool)>,
+    /// A lista de perfis está aberta.
+    profile_menu: bool,
+    managing: Option<manage::Manage>,
+    /// O campo de renomear um perfil.
+    rename: Entity<TextInput>,
+    _rename: Subscription,
     /// Quantas leituras já houve; cada uma reinicia o giro.
     reads: usize,
     /// O giro em andamento.
@@ -179,7 +192,19 @@ impl ControlsPage {
                 }
             }
         });
+        let rename = cx.new(|cx| TextInput::new(|strings| strings.profile_name_hint, cx));
+        let renaming = cx.subscribe(&rename, |this, _, event: &TextInputEvent, cx| {
+            if *event == TextInputEvent::Submitted {
+                this.finish_rename(cx);
+            }
+        });
         let mut page = Self {
+            drafts: HashMap::new(),
+            dragging: None,
+            profile_menu: false,
+            managing: None,
+            rename,
+            _rename: renaming,
             source,
             controllers: Vec::new(),
             failed: false,
@@ -296,6 +321,16 @@ impl ControlsPage {
     /// Fecha os controles quando a página ou a janela sai da tela.
     pub fn pause(&mut self) {
         self.live.clear();
+        self.profile_menu = false;
+        self.managing = None;
+        self.dragging = None;
+    }
+
+    /// `Esc`: fecha o que estiver aberto por cima da página.
+    pub fn dismiss(&mut self, cx: &mut Context<Self>) {
+        self.profile_menu = false;
+        self.close_manage(cx);
+        cx.notify();
     }
 
     fn spin(&mut self, cx: &mut Context<Self>) {
@@ -352,6 +387,7 @@ impl ControlsPage {
 
     fn choose(&mut self, id: String, cx: &mut Context<Self>) {
         self.chosen = Some(id);
+        self.profile_menu = false;
         cx.notify();
     }
 }
@@ -510,10 +546,15 @@ impl Render for ControlsPage {
                     .flex_col()
                     .gap(px(12.))
                     .child(note_counts(input, strings, colors))
-                    .child(live::test(input, strings, colors)),
+                    .child(live::test(
+                        &self.config(&controller.id, cx).apply(input),
+                        strings,
+                        colors,
+                    )),
                 Some(Live { failed: true, .. }) => note(strings.test_error),
                 _ => div(),
             };
+            let settings = self.render_config(controller, strings, colors, window, cx);
             details(controller, strings, colors)
                 .child(
                     div()
@@ -535,6 +576,14 @@ impl Render for ControlsPage {
                         )
                     },
                 )
+                .child(
+                    div()
+                        .pt(px(14.))
+                        .text_size(px(14.))
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .child(strings.config_title),
+                )
+                .child(settings)
                 .child(
                     div()
                         .pt(px(14.))
@@ -599,7 +648,14 @@ impl Render for ControlsPage {
                 ),
         );
 
-        div().relative().size_full().child(page).children(toast)
+        let manage = self.render_manage(strings, colors, window, cx);
+
+        div()
+            .relative()
+            .size_full()
+            .child(page)
+            .children(toast)
+            .children(manage)
     }
 }
 

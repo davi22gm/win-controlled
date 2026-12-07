@@ -182,6 +182,9 @@ impl Shell {
                 self.settings_page
                     .update(cx, |page, cx| page.close_menu(cx));
             }
+            if self.page == Page::Controls {
+                self.controls_page.update(cx, |page, cx| page.dismiss(cx));
+            }
             // Sai do campo de busca.
             window.focus(&self.focus, cx);
         }

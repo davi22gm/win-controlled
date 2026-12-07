@@ -49,6 +49,10 @@ do GPUI Kit, não da Zed Industries). Para atualizar, suba junto o `channel` em
   interface XUSB de cada aparelho (não documentada; formato do OpenXInput), que
   separa os gatilhos; os demais pelos relatórios HID. Todos os controles ativos
   são lidos enquanto a página está na tela; cada um é fechado quando a página ou a janela sai da tela e antes de silenciar.
+- **Perfis:** `wc-core/src/profile.rs`, guardados em `controller_profiles` pelo
+  identificador do controle. `Config::apply` ajusta uma leitura; hoje só o teste
+  ao vivo o usa. Fazer valer nos jogos exige gravar no controle (protocolo do
+  8BitDo) ou um controle virtual.
 - **Silenciar:** `pnputil /disable-device` no aparelho inteiro, elevado só nessa
   hora. O Windows para de listá-lo, então o app o guarda em
   `silenced_controllers` e confirma o estado antes de mostrá-lo. Sem driver de

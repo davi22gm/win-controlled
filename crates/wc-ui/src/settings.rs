@@ -3,7 +3,7 @@
 use gpui::{App, BorrowAppContext as _, Global, WindowAppearance};
 use wc_core::{
     CloseBehavior, Controller, LanguagePreference, NavigationStyle, PagePreference, Preferences,
-    ThemePreference, WindowPlacement, preferences::PreferencesWriter,
+    ThemePreference, WindowPlacement, preferences::PreferencesWriter, profile::ControllerProfiles,
 };
 
 use crate::{
@@ -81,6 +81,32 @@ impl Settings {
             known.retain(|other| other.id != controller.id);
             if silenced {
                 known.push(controller.clone());
+            }
+        });
+    }
+
+    /// Os perfis do controle `id`; só o padrão, se nunca foi configurado.
+    pub fn profiles(id: &str, cx: &App) -> ControllerProfiles {
+        Self::preferences(cx)
+            .controller_profiles
+            .iter()
+            .find(|all| all.controller == id)
+            .cloned()
+            .map_or_else(
+                || ControllerProfiles::new(id.to_string()),
+                ControllerProfiles::fixed,
+            )
+    }
+
+    pub fn set_profiles(profiles: ControllerProfiles, cx: &mut App) {
+        Self::update(cx, |preferences| {
+            let all = &mut preferences.controller_profiles;
+            match all
+                .iter_mut()
+                .find(|other| other.controller == profiles.controller)
+            {
+                Some(known) => *known = profiles,
+                None => all.push(profiles),
             }
         });
     }

@@ -1,0 +1,57 @@
+//! Botão de texto.
+
+use gpui::{
+    App, ClickEvent, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
+    prelude::FluentBuilder as _, px,
+};
+
+use crate::theme::Palette;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ButtonStyle {
+    /// A ação principal, como salvar.
+    Primary,
+    Secondary,
+    /// Apaga algo.
+    Danger,
+}
+
+/// Desligado, o botão fica apagado e não responde.
+pub fn button(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    style: ButtonStyle,
+    enabled: bool,
+    colors: Palette,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> impl IntoElement {
+    let (background, border, text) = match style {
+        ButtonStyle::Primary => (colors.accent, colors.accent, colors.on_accent),
+        ButtonStyle::Secondary => (colors.raised, colors.border, colors.text),
+        ButtonStyle::Danger => (colors.danger, colors.danger, colors.on_danger),
+    };
+
+    div()
+        .id(id)
+        .flex_none()
+        .h(px(32.))
+        .px(px(12.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(9.))
+        .border_1()
+        .border_color(border)
+        .bg(background)
+        .text_color(text)
+        .text_size(px(12.5))
+        .when(!enabled, |button| button.opacity(0.4))
+        .when(enabled, |button| {
+            button
+                .cursor_pointer()
+                .hover(|style| style.opacity(0.85))
+                .on_click(on_click)
+        })
+        .child(label.into())
+}
