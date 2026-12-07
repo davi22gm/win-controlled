@@ -1,0 +1,27 @@
+//! Componentes visuais reutilizáveis. Recebem a paleta e os dados e devolvem
+//! elementos; só o campo de texto guarda estado.
+
+mod icon;
+mod menu;
+mod scroll;
+mod select;
+mod sidebar;
+mod switch;
+mod text_input;
+mod title_bar;
+mod tooltip;
+
+pub use icon::icon;
+pub use menu::{menu, menu_choice, menu_item, popover};
+pub use scroll::{ScrollbarState, scroll_area};
+pub use select::select;
+pub use sidebar::{nav_tab, sidebar_item};
+pub use switch::switch;
+pub use text_input::{TextInput, TextInputEvent, bind_keys as bind_text_input_keys};
+pub use title_bar::{title_bar_button, window_controls};
+pub use tooltip::Tooltip;
+
+/// Altura da barra de título.
+pub const TITLE_BAR_HEIGHT: f32 = 44.;
+/// Largura da barra lateral.
+pub const SIDEBAR_WIDTH: f32 = 60.;

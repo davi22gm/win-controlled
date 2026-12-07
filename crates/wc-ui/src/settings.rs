@@ -1,0 +1,111 @@
+//! Estado global de preferências da interface.
+
+use gpui::{App, BorrowAppContext as _, Global, WindowAppearance};
+use wc_core::{
+    CloseBehavior, LanguagePreference, NavigationStyle, PagePreference, Preferences,
+    ThemePreference, WindowPlacement, preferences::PreferencesWriter,
+};
+
+use crate::{
+    i18n::{Language, Strings},
+    theme::{Palette, ThemeMode},
+};
+
+pub struct Settings {
+    preferences: Preferences,
+    system_language: Language,
+    writer: Option<PreferencesWriter>,
+}
+
+impl Global for Settings {}
+
+impl Settings {
+    pub fn init(preferences: Preferences, writer: Option<PreferencesWriter>, cx: &mut App) {
+        cx.set_global(Self {
+            preferences,
+            system_language: Language::system(),
+            writer,
+        });
+
+        // Garante que a última alteração chegue ao disco antes de o processo sair.
+        cx.on_app_quit(|cx| {
+            if let Some(writer) = &cx.global::<Self>().writer {
+                writer.flush();
+            }
+            async {}
+        })
+        .detach();
+    }
+
+    pub fn preferences(cx: &App) -> &Preferences {
+        &cx.global::<Self>().preferences
+    }
+
+    pub fn system_language(cx: &App) -> Language {
+        cx.global::<Self>().system_language
+    }
+
+    pub fn language(cx: &App) -> Language {
+        let settings = cx.global::<Self>();
+        Language::resolve(settings.preferences.language, settings.system_language)
+    }
+
+    pub fn strings(cx: &App) -> &'static Strings {
+        Self::language(cx).strings()
+    }
+
+    pub fn palette(system: WindowAppearance, cx: &App) -> Palette {
+        ThemeMode::resolve(Self::preferences(cx).theme, system).palette()
+    }
+
+    pub fn set_theme(theme: ThemePreference, cx: &mut App) {
+        Self::update(cx, |preferences| preferences.theme = theme);
+    }
+
+    pub fn set_language(language: LanguagePreference, cx: &mut App) {
+        Self::update(cx, |preferences| preferences.language = language);
+    }
+
+    pub fn set_minimize_to_tray(minimize: bool, cx: &mut App) {
+        Self::update(cx, |preferences| preferences.minimize_to_tray = minimize);
+    }
+
+    pub fn set_start_minimized(minimized: bool, cx: &mut App) {
+        Self::update(cx, |preferences| preferences.start_minimized = minimized);
+    }
+
+    pub fn set_close_behavior(behavior: CloseBehavior, cx: &mut App) {
+        Self::update(cx, |preferences| preferences.close_behavior = behavior);
+    }
+
+    pub fn set_window_placement(placement: WindowPlacement, cx: &mut App) {
+        Self::update(cx, |preferences| preferences.window = Some(placement));
+    }
+
+    pub fn set_navigation(navigation: NavigationStyle, cx: &mut App) {
+        Self::update(cx, |preferences| preferences.navigation = navigation);
+    }
+
+    pub fn set_last_page(page: PagePreference, cx: &mut App) {
+        Self::update(cx, |preferences| preferences.last_page = page);
+    }
+
+    /// Aplica a mudança, agenda a gravação e redesenha as janelas.
+    fn update(cx: &mut App, change: impl FnOnce(&mut Preferences)) {
+        let changed = cx.update_global::<Self, _>(|settings, _| {
+            let mut preferences = settings.preferences.clone();
+            change(&mut preferences);
+            if preferences == settings.preferences {
+                return false;
+            }
+            settings.preferences = preferences.clone();
+            if let Some(writer) = &settings.writer {
+                writer.save(preferences);
+            }
+            true
+        });
+        if changed {
+            cx.refresh_windows();
+        }
+    }
+}

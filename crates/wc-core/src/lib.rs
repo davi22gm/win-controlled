@@ -1,0 +1,17 @@
+//! Domínio do Win-Controlled.
+//!
+//! Este crate não conhece a interface gráfica nem as APIs do sistema, o que
+//! permite testar a lógica sem janela.
+
+pub mod autostart;
+pub mod files;
+pub mod log;
+pub mod preferences;
+pub mod tray;
+
+pub use autostart::Autostart;
+pub use preferences::{
+    CloseBehavior, LanguagePreference, NavigationStyle, PagePreference, Preferences,
+    ThemePreference, WindowPlacement,
+};
+pub use tray::{AppRequest, Tray, TrayLabels, WindowId};

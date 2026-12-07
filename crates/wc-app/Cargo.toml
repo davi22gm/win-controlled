@@ -1,0 +1,29 @@
+[package]
+name = "wc-app"
+description = "Executável do Win-Controlled."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "win-controlled"
+path = "src/main.rs"
+
+[dependencies]
+wc-core.workspace = true
+wc-ui.workspace = true
+async-channel.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows.workspace = true
+windows-registry.workspace = true
+
+[build-dependencies]
+embed-resource.workspace = true
+
+[dev-dependencies]
+resvg.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,62 @@
+# Arquitetura do Win-Controlled
+
+## Princípios
+
+1. **Sem aplicativos de terceiros.** A comunicação com o controle será do próprio app.
+2. **Só entra o que é usado:** nenhum redesenho sem mudança e nenhuma
+   dependência sem uso.
+3. **Dependências em um único sentido.** O domínio não conhece a UI nem o
+   sistema operacional.
+4. **Erros visíveis.** Falhas são registradas com `wc_core::log!`.
+
+## Estrutura
+
+```text
+win-controlled/
+└─ crates/
+   ├─ wc-core/  domínio puro: preferências, persistência, traits Autostart e Tray
+   ├─ wc-ui/    interface GPUI: shell, páginas, componentes, tema, idiomas
+   └─ wc-app/   executável `win-controlled`: bandeja, instância única, autostart, ícone
+```
+
+`wc-app` liga os demais; `wc-ui` depende só de `wc-core`. A base veio
+do Fluxen, como código independente.
+
+`gpui-pre` e `gpui-pre-platform` são fixados em `=0.3.14` (publicações da equipe
+do GPUI Kit, não da Zed Industries). Para atualizar, suba junto o `channel` em
+`rust-toolchain.toml`.
+
+## Interface
+
+- `Settings` é um global do GPUI; toda alteração passa por ele, que agenda a
+  gravação e redesenha.
+- `Shell` desenha a barra de título, a navegação e a página atual. Não há
+  atalhos de navegação; só o `Esc`, que fecha menus.
+- Componentes recebem a `Palette` de `theme.rs` e não usam cores literais.
+- Cada idioma é uma constante de `Strings`: tradução faltando não compila.
+- Nova página: variante em `Page` e em `PagePreference`, e item nas duas
+  navegações em `shell/navigation.rs`.
+- Nova seção de configurações: variante em `Section` (`pages/settings.rs`). A
+  busca percorre o título e os textos de `Section::contents`.
+
+## Sistema
+
+- **Preferências:** `%APPDATA%\Win-Controlled\settings.toml`, ou o diretório em
+  `WIN_CONTROLLED_CONFIG_DIR`. Gravação atômica em thread própria.
+- **Iniciar com o Windows:** valor `Win-Controlled` em
+  `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, com `--autostart`. Não é
+  gravado nas preferências: quem manda é o Windows.
+- **Bandeja:** `Shell_NotifyIconW` em thread própria. Sem o ícone, a janela nunca
+  é escondida.
+- **Instância única:** evento nomeado `Local\Win-Controlled.Open`.
+- `unsafe` é negado no workspace; as exceções têm a justificativa no local.
+
+## Planejado
+
+| Item | Observação |
+| --- | --- |
+| Leitura do controle | 8BitDo Ultimate 2.4G pelo receptor; protocolo a validar no Windows. |
+| Remapeamento e perfis | Com backup antes de gravar no controle. |
+| Gatilhos, analógicos e vibração | Início e fim de curso, zonas mortas, força. |
+| Atalhos | A seção existe em Configurações, sem lógica. |
+| Instalador | No estilo do app. |

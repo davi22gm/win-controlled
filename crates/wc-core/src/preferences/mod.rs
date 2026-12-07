@@ -1,0 +1,107 @@
+//! Preferências do usuário e sua persistência.
+
+mod store;
+
+use serde::{Deserialize, Serialize};
+
+pub use store::{
+    CONFIG_DIR_ENV, PreferencesWriter, StoreError, default_path, load, load_or_default, save,
+};
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ThemePreference {
+    /// Acompanha o tema do Windows.
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum LanguagePreference {
+    /// Acompanha o idioma do Windows, com inglês como reserva.
+    #[default]
+    #[serde(rename = "system")]
+    System,
+    #[serde(rename = "en")]
+    English,
+    #[serde(rename = "pt-BR")]
+    PortugueseBrazil,
+}
+
+/// A página aberta por último, a primeira ao abrir o app.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PagePreference {
+    #[default]
+    Controls,
+    Settings,
+}
+
+/// Onde fica o menu de páginas.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum NavigationStyle {
+    /// Barra lateral, à esquerda.
+    Sidebar,
+    /// Barra horizontal, abaixo da barra de título.
+    #[default]
+    Top,
+}
+
+/// O que acontece ao fechar a janela.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CloseBehavior {
+    /// A janela vai para a bandeja do sistema e o app continua aberto.
+    #[default]
+    Tray,
+    /// O app é encerrado.
+    Quit,
+}
+
+/// Onde a janela estava, em pixels lógicos, para reabri-la no mesmo lugar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WindowPlacement {
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
+    /// Maximizada; a posição e o tamanho valem para quando for restaurada.
+    pub maximized: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Preferences {
+    pub theme: ThemePreference,
+    pub language: LanguagePreference,
+    /// Minimizar a janela a recolhe para a bandeja do sistema.
+    pub minimize_to_tray: bool,
+    pub close_behavior: CloseBehavior,
+    /// Aberto pelo Windows ao entrar, o app começa minimizado. Só vale com a
+    /// inicialização automática ligada.
+    pub start_minimized: bool,
+    /// A última página aberta.
+    pub last_page: PagePreference,
+    pub navigation: NavigationStyle,
+    /// A última posição da janela; `None` até ela ser aberta pela primeira vez.
+    /// Tabela no TOML: deve ser o último campo.
+    pub window: Option<WindowPlacement>,
+}
+
+impl Default for Preferences {
+    fn default() -> Self {
+        Self {
+            theme: ThemePreference::default(),
+            language: LanguagePreference::default(),
+            minimize_to_tray: true,
+            close_behavior: CloseBehavior::default(),
+            start_minimized: false,
+            last_page: PagePreference::default(),
+            navigation: NavigationStyle::default(),
+            window: None,
+        }
+    }
+}

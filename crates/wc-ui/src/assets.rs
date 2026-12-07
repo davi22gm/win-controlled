@@ -1,0 +1,78 @@
+//! Ícones embutidos no executável: nada é lido do disco em tempo de execução.
+
+use std::borrow::Cow;
+
+use gpui::{AssetSource, Result, SharedString};
+
+macro_rules! icons {
+    ($($variant:ident => $file:literal),+ $(,)?) => {
+        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+        pub enum IconName {
+            $($variant),+
+        }
+
+        impl IconName {
+            pub const fn path(self) -> &'static str {
+                match self {
+                    $(Self::$variant => concat!("icons/", $file, ".svg")),+
+                }
+            }
+        }
+
+        const ICONS: &[(&str, &[u8])] = &[
+            $((
+                concat!("icons/", $file, ".svg"),
+                include_bytes!(concat!("../assets/icons/", $file, ".svg")),
+            )),+
+        ];
+    };
+}
+
+icons! {
+    Check => "check",
+    ChevronDown => "chevron-down",
+    Close => "close",
+    Controller => "controller",
+    Globe => "globe",
+    Keyboard => "keyboard",
+    Logo => "logo",
+    Maximize => "maximize",
+    Minimize => "minimize",
+    Monitor => "monitor",
+    Moon => "moon",
+    Restore => "restore",
+    Settings => "settings",
+    Sun => "sun",
+}
+
+pub struct Assets;
+
+impl AssetSource for Assets {
+    fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
+        Ok(ICONS
+            .iter()
+            .find(|(name, _)| *name == path)
+            .map(|(_, bytes)| Cow::Borrowed(*bytes)))
+    }
+
+    fn list(&self, path: &str) -> Result<Vec<SharedString>> {
+        Ok(ICONS
+            .iter()
+            .filter(|(name, _)| name.starts_with(path))
+            .map(|(name, _)| SharedString::from(*name))
+            .collect())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_icon_is_embedded() {
+        for (name, _) in ICONS {
+            let bytes = Assets.load(name).unwrap().unwrap();
+            assert!(bytes.starts_with(b"<svg"), "{name}");
+        }
+    }
+}

@@ -1,0 +1,797 @@
+//! Página de configurações: à esquerda a busca e a lista de seções, à direita o
+//! conteúdo da seção escolhida.
+
+use gpui::{
+    AppContext as _, ClickEvent, Context, Div, Entity, HighlightStyle, InteractiveElement as _,
+    IntoElement, ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _,
+    StyledText, Subscription, Window, div, prelude::FluentBuilder as _, px,
+};
+use wc_core::{Autostart, CloseBehavior, NavigationStyle};
+
+use super::{
+    scaffold,
+    search::{matches, ranges},
+};
+use crate::{
+    assets::IconName,
+    components::{
+        ScrollbarState, TextInput, TextInputEvent, icon, menu, menu_choice, popover, scroll_area,
+        select, switch,
+    },
+    i18n::Strings,
+    settings::Settings,
+    theme::Palette,
+};
+
+/// Largura da caixa de seleção de uma opção.
+const SELECT_WIDTH: f32 = 250.;
+const OPTIONS_WIDTH: f32 = 330.;
+/// Largura da coluna com a busca e a lista de seções.
+const LIST_WIDTH: f32 = 220.;
+
+/// As seções da lista, na ordem em que aparecem.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum Section {
+    #[default]
+    General,
+    Shortcuts,
+}
+
+impl Section {
+    const ALL: [Self; 2] = [Self::General, Self::Shortcuts];
+
+    const fn id(self) -> &'static str {
+        match self {
+            Self::General => "settings-general",
+            Self::Shortcuts => "settings-shortcuts",
+        }
+    }
+
+    const fn icon(self) -> IconName {
+        match self {
+            Self::General => IconName::Settings,
+            Self::Shortcuts => IconName::Keyboard,
+        }
+    }
+
+    const fn title(self, strings: &'static Strings) -> &'static str {
+        match self {
+            Self::General => strings.settings_general,
+            Self::Shortcuts => strings.nav_shortcuts,
+        }
+    }
+
+    /// Os textos de dentro da seção, que a busca também percorre. Uma opção nova
+    /// precisa entrar aqui.
+    fn contents(self, strings: &'static Strings) -> Vec<&'static str> {
+        match self {
+            Self::General => vec![
+                strings.autostart_title,
+                strings.autostart_body,
+                strings.start_minimized_title,
+                strings.start_minimized_body,
+                strings.minimize_to_tray_title,
+                strings.minimize_to_tray_body,
+                strings.navigation_title,
+                strings.navigation_body,
+                strings.navigation_sidebar,
+                strings.navigation_top,
+                strings.close_behavior_title,
+                strings.close_behavior_body,
+                strings.close_to_tray,
+                strings.close_quit,
+            ],
+            Self::Shortcuts => vec![strings.shortcuts_subtitle],
+        }
+    }
+}
+
+/// As seções cujo nome ou conteúdo tem o que foi buscado.
+fn found(query: &str, strings: &'static Strings) -> Vec<Section> {
+    Section::ALL
+        .into_iter()
+        .filter(|section| {
+            let mut texts = section.contents(strings);
+            texts.push(section.title(strings));
+            matches(query, &texts)
+        })
+        .collect()
+}
+
+/// A seção mostrada: a escolhida, se a busca a mantém na lista; senão, a primeira
+/// encontrada.
+fn shown(chosen: Section, found: &[Section]) -> Option<Section> {
+    found
+        .contains(&chosen)
+        .then_some(chosen)
+        .or_else(|| found.first().copied())
+}
+
+/// Situação da inicialização automática mostrada na tela.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct AutostartState {
+    /// Sempre o que o sistema informa, e não o que foi pedido.
+    enabled: bool,
+    /// A última leitura ou alteração falhou.
+    failed: bool,
+}
+
+impl AutostartState {
+    fn read(autostart: &dyn Autostart) -> Self {
+        match autostart.is_enabled() {
+            Ok(enabled) => Self {
+                enabled,
+                failed: false,
+            },
+            Err(error) => {
+                wc_core::log!("não foi possível ler a inicialização automática: {error}");
+                Self {
+                    enabled: false,
+                    failed: true,
+                }
+            }
+        }
+    }
+
+    fn toggle(self, autostart: &dyn Autostart) -> Self {
+        let changed = autostart.set_enabled(!self.enabled).inspect_err(|error| {
+            wc_core::log!("não foi possível alterar a inicialização automática: {error}");
+        });
+        let current = Self::read(autostart);
+        Self {
+            failed: current.failed || changed.is_err(),
+            ..current
+        }
+    }
+}
+
+/// Animação de um interruptor.
+#[derive(Debug, Clone, Copy, Default)]
+struct Flips {
+    /// Cliques no interruptor; cada um reinicia a animação.
+    count: usize,
+    /// Falso ao reabrir a página, para o movimento não se repetir.
+    animate: bool,
+}
+
+impl Flips {
+    fn flip(&mut self) {
+        self.count += 1;
+        self.animate = true;
+    }
+
+    fn animation(self) -> Option<usize> {
+        self.animate.then_some(self.count)
+    }
+}
+
+pub struct SettingsPage {
+    autostart: Box<dyn Autostart>,
+    state: AutostartState,
+    autostart_flips: Flips,
+    minimized_flips: Flips,
+    tray_flips: Flips,
+    /// A lista do comportamento ao fechar está aberta.
+    choosing_close: bool,
+    choosing_navigation: bool,
+    scroll: ScrollbarState,
+    section: Section,
+    search: Entity<TextInput>,
+    _search: Subscription,
+}
+
+impl SettingsPage {
+    pub fn new(autostart: Box<dyn Autostart>, cx: &mut Context<Self>) -> Self {
+        let search = cx.new(|cx| TextInput::new(|strings| strings.settings_search, cx));
+        // A opção com a lista aberta pode sair da tela.
+        let searching = cx.subscribe(&search, |this, _, _: &TextInputEvent, cx| {
+            this.close_menu(cx);
+            cx.notify();
+        });
+        let state = AutostartState::read(autostart.as_ref());
+        Self {
+            autostart,
+            state,
+            autostart_flips: Flips::default(),
+            minimized_flips: Flips::default(),
+            tray_flips: Flips::default(),
+            choosing_close: false,
+            choosing_navigation: false,
+            scroll: ScrollbarState::default(),
+            section: Section::default(),
+            search,
+            _search: searching,
+        }
+    }
+
+    /// Chamada ao entrar na página: começa em App, sem busca.
+    pub fn open(&mut self, cx: &mut Context<Self>) {
+        self.section = Section::default();
+        self.search.update(cx, |search, cx| search.clear(cx));
+        self.reload(cx);
+        cx.notify();
+    }
+
+    /// O que está escrito na busca.
+    fn query(&self, cx: &Context<Self>) -> String {
+        self.search.read(cx).content().to_string()
+    }
+
+    fn choose_section(&mut self, section: Section, cx: &mut Context<Self>) {
+        if self.section != section {
+            self.section = section;
+            // Cada seção começa do topo.
+            self.scroll = ScrollbarState::default();
+            // Para os interruptores não repetirem o movimento ao voltar.
+            self.reload(cx);
+            cx.notify();
+        }
+    }
+
+    /// Relê o sistema, que pode ter sido alterado por fora do app.
+    pub fn reload(&mut self, cx: &mut Context<Self>) {
+        self.autostart_flips.animate = false;
+        self.minimized_flips.animate = false;
+        self.tray_flips.animate = false;
+        self.close_menu(cx);
+        let state = AutostartState::read(self.autostart.as_ref());
+        if self.state != state {
+            self.state = state;
+            cx.notify();
+        }
+    }
+
+    fn toggle_autostart(&mut self, cx: &mut Context<Self>) {
+        let state = self.state.toggle(self.autostart.as_ref());
+        if state.enabled != self.state.enabled {
+            self.autostart_flips.flip();
+        } else {
+            self.autostart_flips.animate = false;
+        }
+        self.state = state;
+        cx.notify();
+    }
+
+    fn toggle_start_minimized(&mut self, cx: &mut Context<Self>) {
+        // Desligado, o interruptor não responde; a checagem cobre uma troca de
+        // estado entre o desenho e o clique.
+        if !self.state.enabled {
+            return;
+        }
+        self.minimized_flips.flip();
+        let minimized = !Settings::preferences(cx).start_minimized;
+        Settings::set_start_minimized(minimized, cx);
+        cx.notify();
+    }
+
+    /// Fecha a lista aberta, se houver uma.
+    pub fn close_menu(&mut self, cx: &mut Context<Self>) {
+        let closed = std::mem::take(&mut self.choosing_close);
+        let closed = std::mem::take(&mut self.choosing_navigation) || closed;
+        if closed {
+            cx.notify();
+        }
+    }
+
+    fn toggle_navigation_menu(&mut self, cx: &mut Context<Self>) {
+        self.choosing_navigation = !self.choosing_navigation;
+        self.choosing_close = false;
+        cx.notify();
+    }
+
+    fn choose_navigation(&mut self, navigation: NavigationStyle, cx: &mut Context<Self>) {
+        Settings::set_navigation(navigation, cx);
+        self.close_menu(cx);
+    }
+
+    fn render_navigation(
+        &self,
+        strings: &'static Strings,
+        colors: Palette,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let current = Settings::preferences(cx).navigation;
+        let label = match current {
+            NavigationStyle::Sidebar => strings.navigation_sidebar,
+            NavigationStyle::Top => strings.navigation_top,
+        };
+        let trigger = select(
+            "navigation-style",
+            label.into(),
+            self.choosing_navigation,
+            colors,
+            cx.listener(|this, _, _, cx| this.toggle_navigation_menu(cx)),
+        );
+        let list = self.choosing_navigation.then(|| {
+            let options = [
+                (
+                    "navigation-sidebar",
+                    NavigationStyle::Sidebar,
+                    strings.navigation_sidebar,
+                ),
+                (
+                    "navigation-top",
+                    NavigationStyle::Top,
+                    strings.navigation_top,
+                ),
+            ];
+            let items = options.map(|(id, navigation, label)| {
+                menu_choice(
+                    id,
+                    label,
+                    None,
+                    navigation == current,
+                    colors,
+                    cx.listener(move |this, _, _, cx| this.choose_navigation(navigation, cx)),
+                )
+            });
+            let content = menu(strings.navigation_title, colors)
+                .w(px(OPTIONS_WIDTH))
+                .children(items);
+            let page = cx.weak_entity();
+            popover(window, content, move |_, cx| {
+                // A falha só ocorre se a página já foi destruída.
+                let _ = page.update(cx, |page, cx| page.close_menu(cx));
+            })
+        });
+        let control = div()
+            .relative()
+            .flex_none()
+            .w(px(SELECT_WIDTH))
+            .child(trigger)
+            .children(list);
+
+        setting_row(
+            strings.navigation_title,
+            strings.navigation_body,
+            None,
+            &self.query(cx),
+            &[strings.navigation_sidebar, strings.navigation_top],
+            colors,
+            control,
+        )
+    }
+
+    fn toggle_close_menu(&mut self, cx: &mut Context<Self>) {
+        self.choosing_close = !self.choosing_close;
+        self.choosing_navigation = false;
+        cx.notify();
+    }
+
+    fn choose_close_behavior(&mut self, behavior: CloseBehavior, cx: &mut Context<Self>) {
+        Settings::set_close_behavior(behavior, cx);
+        self.close_menu(cx);
+    }
+
+    fn toggle_minimize_to_tray(&mut self, cx: &mut Context<Self>) {
+        self.tray_flips.flip();
+        let minimize = !Settings::preferences(cx).minimize_to_tray;
+        Settings::set_minimize_to_tray(minimize, cx);
+        cx.notify();
+    }
+
+    fn render_close_behavior(
+        &self,
+        strings: &'static Strings,
+        colors: Palette,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let current = Settings::preferences(cx).close_behavior;
+        let label = match current {
+            CloseBehavior::Tray => strings.close_to_tray,
+            CloseBehavior::Quit => strings.close_quit,
+        };
+        let trigger = select(
+            "close-behavior",
+            label.into(),
+            self.choosing_close,
+            colors,
+            cx.listener(|this, _, _, cx| this.toggle_close_menu(cx)),
+        );
+        let list = self.choosing_close.then(|| {
+            let options = [
+                (
+                    "close-to-tray",
+                    CloseBehavior::Tray,
+                    strings.close_to_tray,
+                    None,
+                ),
+                (
+                    "close-quit",
+                    CloseBehavior::Quit,
+                    strings.close_quit,
+                    Some(strings.close_quit_warning),
+                ),
+            ];
+            let items = options.map(|(id, behavior, label, warning)| {
+                menu_choice(
+                    id,
+                    label,
+                    warning,
+                    behavior == current,
+                    colors,
+                    cx.listener(move |this, _, _, cx| this.choose_close_behavior(behavior, cx)),
+                )
+            });
+            let content = menu(strings.close_behavior_title, colors)
+                .w(px(OPTIONS_WIDTH))
+                .children(items);
+            let page = cx.weak_entity();
+            popover(window, content, move |_, cx| {
+                // A falha só ocorre se a página já foi destruída.
+                let _ = page.update(cx, |page, cx| page.close_menu(cx));
+            })
+        });
+        let control = div()
+            .relative()
+            .flex_none()
+            .w(px(SELECT_WIDTH))
+            .child(trigger)
+            .children(list);
+
+        setting_row(
+            strings.close_behavior_title,
+            strings.close_behavior_body,
+            (current == CloseBehavior::Quit).then_some(strings.close_quit_warning),
+            &self.query(cx),
+            &[strings.close_to_tray, strings.close_quit],
+            colors,
+            control,
+        )
+    }
+}
+
+impl SettingsPage {
+    fn render_general(
+        &self,
+        strings: &'static Strings,
+        colors: Palette,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let query = self.query(cx);
+        let autostart = setting_row(
+            strings.autostart_title,
+            strings.autostart_body,
+            self.state.failed.then_some(strings.autostart_error),
+            &query,
+            &[],
+            colors,
+            switch(
+                "autostart-switch",
+                self.state.enabled,
+                true,
+                self.autostart_flips.animation(),
+                colors,
+                cx.listener(|this, _, _, cx| this.toggle_autostart(cx)),
+            ),
+        );
+        // Sem iniciar com o sistema, não há o que abrir minimizado.
+        let start_minimized = setting_row(
+            strings.start_minimized_title,
+            strings.start_minimized_body,
+            None,
+            &query,
+            &[],
+            colors,
+            switch(
+                "start-minimized-switch",
+                self.state.enabled && Settings::preferences(cx).start_minimized,
+                self.state.enabled,
+                self.minimized_flips.animation(),
+                colors,
+                cx.listener(|this, _, _, cx| this.toggle_start_minimized(cx)),
+            ),
+        );
+        let minimize_to_tray = setting_row(
+            strings.minimize_to_tray_title,
+            strings.minimize_to_tray_body,
+            None,
+            &query,
+            &[],
+            colors,
+            switch(
+                "minimize-to-tray-switch",
+                Settings::preferences(cx).minimize_to_tray,
+                true,
+                self.tray_flips.animation(),
+                colors,
+                cx.listener(|this, _, _, cx| this.toggle_minimize_to_tray(cx)),
+            ),
+        );
+        let navigation = self.render_navigation(strings, colors, window, cx);
+        let close_behavior = self.render_close_behavior(strings, colors, window, cx);
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(10.))
+            .pr(px(10.))
+            .child(autostart)
+            .child(start_minimized)
+            .child(minimize_to_tray)
+            .child(navigation)
+            .child(close_behavior)
+    }
+}
+
+impl Render for SettingsPage {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let colors = Settings::palette(window.appearance(), cx);
+        let strings = Settings::strings(cx);
+        let found = found(&self.query(cx), strings);
+        let current = shown(self.section, &found);
+
+        let items = found.iter().map(|&section| {
+            section_item(
+                section.id(),
+                section.icon(),
+                section.title(strings),
+                current == Some(section),
+                colors,
+                cx.listener(move |this, _, _, cx| this.choose_section(section, cx)),
+            )
+        });
+        let list = div()
+            .w(px(LIST_WIDTH))
+            .flex_none()
+            .flex()
+            .flex_col()
+            .gap(px(4.))
+            .pr(px(14.))
+            .border_r_1()
+            .border_color(colors.border)
+            .child(div().pb(px(6.)).child(self.search.clone()))
+            .children(items)
+            .when(found.is_empty(), |list| {
+                list.child(
+                    div()
+                        .px(px(10.))
+                        .text_color(colors.text_muted)
+                        .child(strings.settings_no_results),
+                )
+            });
+
+        let content = current.map(|section| {
+            let body = match section {
+                Section::General => self.render_general(strings, colors, window, cx),
+                // Ainda sem atalhos para configurar.
+                Section::Shortcuts => div().text_color(colors.text_muted).child(highlighted(
+                    strings.shortcuts_subtitle,
+                    &self.query(cx),
+                    colors,
+                )),
+            };
+            div()
+                .size_full()
+                .flex()
+                .flex_col()
+                .gap(px(12.))
+                .child(
+                    div()
+                        .text_size(px(16.))
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .child(section.title(strings)),
+                )
+                .child(scroll_area("settings-scroll", &self.scroll, colors, body))
+        });
+
+        scaffold(
+            strings.nav_settings,
+            strings.settings_subtitle,
+            colors,
+            div()
+                .flex_1()
+                .min_h_0()
+                .flex()
+                .gap(px(18.))
+                .child(list)
+                .child(div().flex_1().min_w_0().h_full().children(content)),
+        )
+    }
+}
+
+/// Uma seção na lista, marcada quando é a mostrada.
+fn section_item(
+    id: &'static str,
+    name: IconName,
+    label: &'static str,
+    active: bool,
+    colors: Palette,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut gpui::App) + 'static,
+) -> impl IntoElement {
+    let color = if active {
+        colors.text
+    } else {
+        colors.text_muted
+    };
+
+    div()
+        .id(id)
+        .h(px(34.))
+        .px(px(10.))
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(10.))
+        .rounded(px(9.))
+        .cursor_pointer()
+        .text_color(color)
+        .when(active, |item| item.bg(colors.selected))
+        .when(!active, |item| item.hover(|style| style.bg(colors.hover)))
+        .on_click(on_click)
+        .child(icon(name, 16., color))
+        .child(label)
+}
+
+/// Cartão de uma opção: textos à esquerda e o controle à direita. `warning`
+/// destaca uma falha ou uma consequência da escolha atual. A opção que tem o que
+/// foi buscado, no título, na descrição ou nas `choices` da lista, é realçada.
+fn setting_row<C: IntoElement>(
+    title: &'static str,
+    body: &'static str,
+    warning: Option<&'static str>,
+    query: &str,
+    choices: &[&str],
+    colors: Palette,
+    control: C,
+) -> impl IntoElement + use<C> {
+    let found = is_found(query, &[title, body], choices);
+
+    div()
+        .flex()
+        .items_center()
+        .gap(px(16.))
+        .px(px(18.))
+        .py(px(14.))
+        .rounded(px(12.))
+        .border_1()
+        .border_color(if found { colors.accent } else { colors.border })
+        .bg(colors.raised)
+        .child(
+            // `min_w_0` permite que o texto quebre linha em janelas estreitas.
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .gap(px(2.))
+                .child(
+                    div()
+                        .text_size(px(13.5))
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .child(highlighted(title, query, colors)),
+                )
+                .child(
+                    div()
+                        .text_size(px(12.5))
+                        .text_color(colors.text_muted)
+                        .child(highlighted(body, query, colors)),
+                )
+                .when_some(warning, |column, warning| {
+                    column.child(
+                        div()
+                            .text_size(px(12.5))
+                            .text_color(colors.warning)
+                            .child(warning),
+                    )
+                }),
+        )
+        .child(control)
+}
+
+/// Se a opção deve ser realçada. Sem busca, nenhuma é.
+fn is_found(query: &str, texts: &[&str], choices: &[&str]) -> bool {
+    !query.trim().is_empty() && (matches(query, texts) || matches(query, choices))
+}
+
+/// O texto com o que foi buscado marcado.
+fn highlighted(text: &'static str, query: &str, colors: Palette) -> StyledText {
+    let mark = HighlightStyle {
+        background_color: Some(colors.accent.opacity(0.35)),
+        ..HighlightStyle::default()
+    };
+    StyledText::new(text)
+        .with_highlights(ranges(query, text).into_iter().map(|range| (range, mark)))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{cell::Cell, io};
+
+    use super::*;
+    use crate::i18n::Language;
+
+    #[test]
+    fn the_search_looks_at_names_and_contents() {
+        let strings = Language::PortugueseBrazil.strings();
+
+        assert_eq!(found("", strings), Section::ALL);
+        assert_eq!(found("atalho", strings), [Section::Shortcuts]);
+        assert_eq!(found("app", strings), [Section::General]);
+        // Só no conteúdo, e sem o acento.
+        assert_eq!(found("navegacao", strings), [Section::General]);
+        assert!(found("disco", strings).is_empty());
+    }
+
+    #[test]
+    fn only_options_with_the_search_are_highlighted() {
+        assert!(is_found("minimizado", &["Iniciar minimizado"], &[]));
+        assert!(is_found("lateral", &["Navegação"], &["Lateral"]));
+        assert!(!is_found("minimizado", &["Minimizar para a bandeja"], &[]));
+        assert!(!is_found("  ", &["Iniciar minimizado"], &["Lateral"]));
+    }
+
+    #[test]
+    fn a_section_outside_the_results_gives_way_to_the_first_found() {
+        assert_eq!(
+            shown(Section::Shortcuts, &Section::ALL),
+            Some(Section::Shortcuts)
+        );
+        assert_eq!(
+            shown(Section::General, &[Section::Shortcuts]),
+            Some(Section::Shortcuts)
+        );
+        assert_eq!(shown(Section::General, &[]), None);
+    }
+
+    #[derive(Default)]
+    struct FakeAutostart {
+        enabled: Cell<bool>,
+        refuses_changes: bool,
+        unreadable: bool,
+    }
+
+    impl Autostart for FakeAutostart {
+        fn is_enabled(&self) -> io::Result<bool> {
+            if self.unreadable {
+                Err(io::Error::other("leitura negada"))
+            } else {
+                Ok(self.enabled.get())
+            }
+        }
+
+        fn set_enabled(&self, enabled: bool) -> io::Result<()> {
+            if self.refuses_changes {
+                Err(io::Error::other("escrita negada"))
+            } else {
+                self.enabled.set(enabled);
+                Ok(())
+            }
+        }
+    }
+
+    #[test]
+    fn toggling_changes_the_system_and_the_switch() {
+        let system = FakeAutostart::default();
+
+        let on = AutostartState::read(&system).toggle(&system);
+        assert!(on.enabled && !on.failed && system.enabled.get());
+
+        let off = on.toggle(&system);
+        assert!(!off.enabled && !off.failed && !system.enabled.get());
+    }
+
+    #[test]
+    fn a_refused_change_keeps_the_real_state_and_reports_it() {
+        let system = FakeAutostart {
+            refuses_changes: true,
+            ..FakeAutostart::default()
+        };
+
+        let state = AutostartState::read(&system).toggle(&system);
+        assert!(!state.enabled && state.failed);
+    }
+
+    #[test]
+    fn an_unreadable_system_shows_off_with_an_error() {
+        let system = FakeAutostart {
+            unreadable: true,
+            ..FakeAutostart::default()
+        };
+
+        let state = AutostartState::read(&system);
+        assert!(!state.enabled && state.failed);
+    }
+}

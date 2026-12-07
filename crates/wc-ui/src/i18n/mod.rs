@@ -1,0 +1,152 @@
+//! Textos da interface.
+//!
+//! Cada idioma é uma constante do tipo [`Strings`]. Uma tradução incompleta é um
+//! erro de compilação, e consultar um texto custa apenas o acesso a um campo.
+
+mod en;
+mod pt_br;
+
+use wc_core::LanguagePreference;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Language {
+    /// Idioma de reserva.
+    English,
+    PortugueseBrazil,
+}
+
+impl Language {
+    /// Reconhece etiquetas como `pt-BR`, `pt_PT.UTF-8` ou `en-US`.
+    fn from_locale_tag(tag: &str) -> Option<Self> {
+        let primary = tag.split(['-', '_', '.']).next()?;
+        if primary.eq_ignore_ascii_case("pt") {
+            Some(Self::PortugueseBrazil)
+        } else if primary.eq_ignore_ascii_case("en") {
+            Some(Self::English)
+        } else {
+            None
+        }
+    }
+
+    /// Primeiro idioma suportado na ordem de preferência; inglês se nenhum for.
+    fn from_locales(tags: impl IntoIterator<Item = String>) -> Self {
+        tags.into_iter()
+            .find_map(|tag| Self::from_locale_tag(&tag))
+            .unwrap_or(Self::English)
+    }
+
+    /// Idioma de exibição configurado no sistema operacional.
+    pub fn system() -> Self {
+        Self::from_locales(sys_locale::get_locales())
+    }
+
+    /// Combina a escolha do usuário com o idioma do sistema.
+    pub fn resolve(preference: LanguagePreference, system: Self) -> Self {
+        match preference {
+            LanguagePreference::System => system,
+            LanguagePreference::English => Self::English,
+            LanguagePreference::PortugueseBrazil => Self::PortugueseBrazil,
+        }
+    }
+
+    pub const fn strings(self) -> &'static Strings {
+        match self {
+            Self::English => &en::STRINGS,
+            Self::PortugueseBrazil => &pt_br::STRINGS,
+        }
+    }
+
+    /// Nome do idioma escrito nele mesmo (nunca é traduzido).
+    pub const fn native_name(self) -> &'static str {
+        match self {
+            Self::English => "English",
+            Self::PortugueseBrazil => "Português (Brasil)",
+        }
+    }
+
+    pub const fn short_code(self) -> &'static str {
+        match self {
+            Self::English => "EN",
+            Self::PortugueseBrazil => "PT",
+        }
+    }
+}
+
+#[derive(Debug)]
+pub struct Strings {
+    pub nav_controls: &'static str,
+    pub nav_shortcuts: &'static str,
+    pub nav_settings: &'static str,
+    pub controls_subtitle: &'static str,
+    pub shortcuts_subtitle: &'static str,
+    pub settings_subtitle: &'static str,
+    pub settings_general: &'static str,
+    pub settings_search: &'static str,
+    pub settings_no_results: &'static str,
+    pub autostart_title: &'static str,
+    pub autostart_body: &'static str,
+    pub autostart_error: &'static str,
+    pub start_minimized_title: &'static str,
+    pub start_minimized_body: &'static str,
+    pub minimize_to_tray_title: &'static str,
+    pub minimize_to_tray_body: &'static str,
+    pub navigation_title: &'static str,
+    pub navigation_body: &'static str,
+    pub navigation_sidebar: &'static str,
+    pub navigation_top: &'static str,
+    pub close_behavior_title: &'static str,
+    pub close_behavior_body: &'static str,
+    pub close_to_tray: &'static str,
+    pub close_quit: &'static str,
+    pub close_quit_warning: &'static str,
+    pub tray_open: &'static str,
+    pub tray_quit: &'static str,
+    pub theme: &'static str,
+    pub theme_system: &'static str,
+    pub theme_light: &'static str,
+    pub theme_dark: &'static str,
+    pub language: &'static str,
+    pub language_system: &'static str,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn locales(tags: &[&str]) -> Language {
+        Language::from_locales(tags.iter().map(|tag| tag.to_string()))
+    }
+
+    #[test]
+    fn any_portuguese_locale_selects_portuguese() {
+        for tag in ["pt-BR", "pt-PT", "pt", "pt_BR.UTF-8", "PT-br"] {
+            assert_eq!(locales(&[tag]), Language::PortugueseBrazil, "{tag}");
+        }
+    }
+
+    #[test]
+    fn unsupported_or_missing_locales_fall_back_to_english() {
+        assert_eq!(locales(&["de-DE", "ja-JP"]), Language::English);
+        assert_eq!(locales(&[]), Language::English);
+        assert_eq!(locales(&[""]), Language::English);
+    }
+
+    #[test]
+    fn system_order_of_preference_is_respected() {
+        assert_eq!(locales(&["en-US", "pt-BR"]), Language::English);
+        assert_eq!(locales(&["de-DE", "pt-BR"]), Language::PortugueseBrazil);
+    }
+
+    #[test]
+    fn user_choice_overrides_the_system() {
+        let system = Language::PortugueseBrazil;
+        assert_eq!(
+            Language::resolve(LanguagePreference::English, system),
+            Language::English
+        );
+        assert_eq!(
+            Language::resolve(LanguagePreference::System, system),
+            system
+        );
+    }
+}

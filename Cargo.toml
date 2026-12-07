@@ -1,0 +1,75 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.98"
+publish = false
+
+[workspace.dependencies]
+# Crates internos
+wc-core = { path = "crates/wc-core" }
+wc-ui = { path = "crates/wc-ui" }
+
+# Interface. As versões do GPUI são fixadas com "=" porque a API ainda é pré-1.0
+# e muda entre publicações. A 0.3.14 é a mais recente que compila com o Rust
+# 1.98.1. Atualize as duas juntas, e o toolchain (ver ARCHITECTURE.md).
+gpui = { package = "gpui-pre", version = "=0.3.14" }
+gpui_platform = { package = "gpui-pre-platform", version = "=0.3.14" }
+sys-locale = "0.3"
+# Canal entre as threads do sistema e a interface (já usado pelo GPUI).
+async-channel = "2"
+# Identificador nativo da janela (já usado pelo GPUI).
+raw-window-handle = "0.6"
+
+# Limites de caracteres e palavras no campo de texto (já usado pelo GPUI).
+unicode-segmentation = "1"
+
+# Integração com o Windows
+windows = { version = "0.62", features = [
+    "Win32_Graphics_Gdi",
+    "Win32_Security",
+    "Win32_System_Com",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Registry",
+    "Win32_System_Threading",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+windows-registry = "0.6"
+
+# Ícone do executável e sua geração (já usados pelo GPUI).
+embed-resource = "3"
+resvg = { version = "0.46", default-features = false }
+
+# Persistência
+serde = { version = "1", features = ["derive"] }
+toml = "1"
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+
+# Desenvolvimento: usado no dia a dia, com recompilação em segundos.
+# Só os números de linha nas informações de depuração, o suficiente para os
+# rastreamentos de pilha, o que reduz o tempo de ligação do executável.
+[profile.dev]
+debug = "line-tables-only"
+
+# Dependências otimizadas (a interface continua fluida) e sem depuração. São
+# compiladas uma vez; o código do projeto segue recompilando rápido.
+[profile.dev.package."*"]
+opt-level = 2
+debug = false
+
+# Distribuição: máximo desempenho, ao custo de minutos de compilação.
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+strip = true

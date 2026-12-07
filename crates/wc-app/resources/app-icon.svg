@@ -1,0 +1,17 @@
+<!-- Ícone provisório do app: um controle sobre o hexágono, com traços grossos
+     para continuar legível a 16 px. Depois de editar, gere o .ico de novo com o
+     exemplo make_icon (ver README.md). -->
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="fill" gradientUnits="userSpaceOnUse" x1="40" y1="20" x2="216" y2="236">
+      <stop offset="0" stop-color="#8aadf4"/>
+      <stop offset="1" stop-color="#2f5fd0"/>
+    </linearGradient>
+  </defs>
+  <!-- O contorno da mesma cor arredonda os cantos. -->
+  <path d="M128 16L225 72V184L128 240L31 184V72Z" fill="url(#fill)" stroke="url(#fill)" stroke-width="24" stroke-linejoin="round"/>
+  <path d="M96 88H160C184 88 194 104 198 124L204 156C208 180 182 190 170 174L156 156H100L86 174C74 190 48 180 52 156L58 124C62 104 72 88 96 88Z" fill="#fff"/>
+  <path d="M94 108V136M80 122H108" fill="none" stroke="#2f5fd0" stroke-width="11" stroke-linecap="round"/>
+  <circle cx="150" cy="130" r="8" fill="#2f5fd0"/>
+  <circle cx="172" cy="112" r="8" fill="#2f5fd0"/>
+</svg>

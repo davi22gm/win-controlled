@@ -1,0 +1,3 @@
+# O linker LLD, distribuído com o próprio Rust, é mais rápido que o do MSVC.
+[target.x86_64-pc-windows-msvc]
+linker = "rust-lld.exe"
