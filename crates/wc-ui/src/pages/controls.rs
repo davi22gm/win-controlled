@@ -9,7 +9,7 @@ use gpui::{
     ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _, Subscription, Task,
     Window, div, prelude::FluentBuilder as _, px,
 };
-use wc_core::{Connection, Controller, Controllers};
+use wc_core::{Connection, Controller, Controllers, controller::with_silenced};
 
 use super::{scaffold, search::matches};
 use crate::{
@@ -52,7 +52,12 @@ fn found<'a>(
         .iter()
         .filter(|controller| {
             let connection = connection_label(controller.connection, strings);
-            matches(query, &[&controller.name, connection])
+            let silenced = if controller.silenced {
+                strings.controls_silenced
+            } else {
+                ""
+            };
+            matches(query, &[&controller.name, connection, silenced])
         })
         .collect()
 }
@@ -74,6 +79,10 @@ pub struct ControlsPage {
     /// O identificador do controle escolhido.
     chosen: Option<String>,
     scroll: ScrollbarState,
+    /// O controle sendo silenciado ou reativado.
+    changing: Option<String>,
+    /// O controle cuja última mudança falhou.
+    refused: Option<String>,
     search: Entity<TextInput>,
     /// A leitura em andamento; uma nova cancela a anterior.
     reading: Option<Task<()>>,
@@ -106,6 +115,8 @@ impl ControlsPage {
             failed: false,
             chosen: None,
             scroll: ScrollbarState::default(),
+            changing: None,
+            refused: None,
             search,
             reading: None,
             _watching: watching,
@@ -118,7 +129,8 @@ impl ControlsPage {
     /// Relê os controles fora da thread da interface.
     fn refresh(&mut self, cx: &mut Context<Self>) {
         let source = Arc::clone(&self.source);
-        let list = cx.background_spawn(async move { source.list() });
+        let remembered = Settings::preferences(cx).silenced_controllers.clone();
+        let list = cx.background_spawn(async move { with_silenced(source.as_ref(), &remembered) });
         self.reading = Some(cx.spawn(async move |this, cx| {
             let result = list.await;
             // A falha só ocorre se a página já foi destruída.
@@ -134,6 +146,43 @@ impl ControlsPage {
                 cx.notify();
             });
         }));
+    }
+
+    /// Silencia um controle ativo ou reativa um silenciado.
+    fn toggle_silenced(&mut self, controller: Controller, cx: &mut Context<Self>) {
+        if self.changing.is_some() {
+            return;
+        }
+        let silence = !controller.silenced;
+        // Anotado antes: se o app fechar no meio, o controle não some da lista.
+        if silence {
+            Settings::remember_silenced(&controller, true, cx);
+        }
+        self.changing = Some(controller.id.clone());
+        self.refused = None;
+        self.chosen = Some(controller.id.clone());
+        let source = Arc::clone(&self.source);
+        let id = controller.id.clone();
+        let change = cx.background_spawn(async move { source.set_silenced(&id, silence) });
+        cx.spawn(async move |this, cx| {
+            let result = change.await;
+            // A falha só ocorre se a página já foi destruída.
+            let _ = this.update(cx, |this, cx| {
+                this.changing = None;
+                match result {
+                    Ok(()) if !silence => Settings::remember_silenced(&controller, false, cx),
+                    Ok(()) => {}
+                    Err(error) => {
+                        wc_core::log!("não foi possível alterar o controle: {error}");
+                        this.refused = Some(controller.id.clone());
+                    }
+                }
+                this.refresh(cx);
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
     }
 
     fn choose(&mut self, id: String, cx: &mut Context<Self>) {
@@ -226,7 +275,58 @@ impl Render for ControlsPage {
                     .child(scroll_area("controls-scroll", &self.scroll, colors, rows)),
             );
 
-        let content = current.map(|controller| details(controller, strings, colors));
+        let content = current.map(|controller| {
+            let busy = self.changing.is_some();
+            let label = if self.changing.as_deref() == Some(controller.id.as_str()) {
+                strings.controls_waiting
+            } else if controller.silenced {
+                strings.controls_unsilence
+            } else {
+                strings.controls_silence
+            };
+            let target = controller.clone();
+            let button = div()
+                .id("controls-silence")
+                .h(px(34.))
+                .px(px(14.))
+                .flex()
+                .items_center()
+                .rounded(px(9.))
+                .border_1()
+                .border_color(colors.border)
+                .bg(colors.raised)
+                .when(busy, |button| button.text_color(colors.text_muted))
+                .when(!busy, |button| {
+                    button
+                        .cursor_pointer()
+                        .hover(|style| style.bg(colors.hover))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.toggle_silenced(target.clone(), cx);
+                        }))
+                })
+                .child(label);
+            details(controller, strings, colors)
+                .child(
+                    div()
+                        .pt(px(8.))
+                        .text_size(px(12.5))
+                        .text_color(colors.text_muted)
+                        .child(strings.controls_silence_body),
+                )
+                // `flex` para o botão ter só a largura do texto.
+                .child(div().flex().child(button))
+                .when(
+                    self.refused.as_deref() == Some(controller.id.as_str()),
+                    |content| {
+                        content.child(
+                            div()
+                                .text_size(px(12.5))
+                                .text_color(colors.warning)
+                                .child(strings.controls_silence_error),
+                        )
+                    },
+                )
+        });
 
         scaffold(
             strings.nav_controls,
@@ -252,12 +352,6 @@ fn controller_item(
     colors: Palette,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut gpui::App) + 'static,
 ) -> impl IntoElement {
-    let color = if active {
-        colors.text
-    } else {
-        colors.text_muted
-    };
-
     div()
         .id(("controller", index))
         .flex_none()
@@ -271,7 +365,6 @@ fn controller_item(
         .when(active, |item| item.bg(colors.selected))
         .when(!active, |item| item.hover(|style| style.bg(colors.hover)))
         .on_click(on_click)
-        .child(icon(connection_icon(controller.connection), 18., color))
         .child(
             div()
                 .flex_1()
@@ -281,19 +374,39 @@ fn controller_item(
                 .child(div().truncate().child(controller.name.clone()))
                 .child(
                     div()
+                        .flex()
+                        .items_center()
+                        .gap(px(5.))
                         .text_size(px(11.5))
                         .text_color(colors.text_muted)
+                        .child(icon(
+                            connection_icon(controller.connection),
+                            13.,
+                            colors.text_muted,
+                        ))
                         .child(connection_label(controller.connection, strings)),
                 ),
         )
+        .when(controller.silenced, |item| {
+            item.child(badge(strings.controls_silenced, colors))
+        })
+}
+
+fn badge(label: &'static str, colors: Palette) -> impl IntoElement {
+    div()
+        .flex_none()
+        .px(px(7.))
+        .py(px(1.))
+        .rounded(px(6.))
+        .border_1()
+        .border_color(colors.warning)
+        .text_size(px(10.5))
+        .text_color(colors.warning)
+        .child(label)
 }
 
 /// O controle escolhido: nome e conexão.
-fn details(
-    controller: &Controller,
-    strings: &'static Strings,
-    colors: Palette,
-) -> impl IntoElement {
+fn details(controller: &Controller, strings: &'static Strings, colors: Palette) -> gpui::Div {
     div()
         .flex()
         .flex_col()
@@ -329,6 +442,7 @@ mod tests {
             id: id.into(),
             name: name.into(),
             connection,
+            silenced: false,
         }
     }
 

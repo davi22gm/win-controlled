@@ -6,7 +6,7 @@
 
 #![allow(unsafe_code)] // Só há APIs do Win32 para isso.
 
-use std::{ffi::c_void, io};
+use std::{ffi::c_void, io, thread};
 
 use async_channel::Sender;
 use wc_core::{Controller, Controllers, controller::connection};
@@ -14,12 +14,14 @@ use windows::{
     Win32::{
         Devices::{
             DeviceAndDriverInstallation::{
-                CM_GET_DEVICE_INTERFACE_LIST_PRESENT, CM_Get_DevNode_PropertyW, CM_Get_Device_IDW,
+                CM_DEVNODE_STATUS_FLAGS, CM_GET_DEVICE_INTERFACE_LIST_PRESENT,
+                CM_Get_DevNode_PropertyW, CM_Get_DevNode_Status, CM_Get_Device_IDW,
                 CM_Get_Device_Interface_List_SizeW, CM_Get_Device_Interface_ListW,
                 CM_Get_Device_Interface_PropertyW, CM_Get_Parent, CM_LOCATE_DEVNODE_NORMAL,
                 CM_Locate_DevNodeW, CM_NOTIFY_ACTION, CM_NOTIFY_EVENT_DATA, CM_NOTIFY_FILTER,
-                CM_NOTIFY_FILTER_TYPE_DEVICEINTERFACE, CM_Register_Notification,
-                CM_Unregister_Notification, CR_SUCCESS, HCMNOTIFICATION,
+                CM_NOTIFY_FILTER_TYPE_DEVICEINTERFACE, CM_PROB, CM_PROB_DISABLED,
+                CM_Register_Notification, CM_Unregister_Notification, CR_SUCCESS, DN_HAS_PROBLEM,
+                HCMNOTIFICATION,
             },
             HumanInterfaceDevice::{
                 HIDD_ATTRIBUTES, HIDP_CAPS, HIDP_STATUS_SUCCESS, HidD_FreePreparsedData,
@@ -36,8 +38,19 @@ use windows::{
             CreateFileW, FILE_FLAGS_AND_ATTRIBUTES, FILE_SHARE_READ, FILE_SHARE_WRITE,
             OPEN_EXISTING,
         },
+        System::{
+            Com::{COINIT_APARTMENTTHREADED, CoInitializeEx},
+            SystemInformation::GetSystemDirectoryW,
+            Threading::{GetExitCodeProcess, INFINITE, WaitForSingleObject},
+        },
+        UI::{
+            Shell::{
+                SEE_MASK_NOASYNC, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW,
+            },
+            WindowsAndMessaging::SW_HIDE,
+        },
     },
-    core::{GUID, PCWSTR},
+    core::{GUID, PCWSTR, w},
 };
 
 /// Página "Generic Desktop" do HID e os usos de joystick e gamepad.
@@ -63,6 +76,103 @@ impl Controllers for WindowsControllers {
         controllers.sort_by(|a, b| (&a.name, &a.id).cmp(&(&b.name, &b.id)));
         Ok(controllers)
     }
+
+    fn is_silenced(&self, id: &str) -> Option<bool> {
+        let handle = locate(id)?;
+        let mut status = CM_DEVNODE_STATUS_FLAGS::default();
+        let mut problem = CM_PROB::default();
+        // SAFETY: os ponteiros valem durante a chamada.
+        let result = unsafe { CM_Get_DevNode_Status(&mut status, &mut problem, handle, 0) };
+        (result == CR_SUCCESS)
+            .then(|| status.0 & DN_HAS_PROBLEM.0 != 0 && problem == CM_PROB_DISABLED)
+    }
+
+    fn set_silenced(&self, id: &str, silenced: bool) -> io::Result<()> {
+        let arguments = pnputil_arguments(id, silenced)
+            .ok_or_else(|| io::Error::other("identificador de dispositivo inválido"))?;
+        // O shell exige COM na thread; uma própria não mexe na de quem chamou.
+        let code = thread::spawn(move || run_elevated(&arguments))
+            .join()
+            .map_err(|_| io::Error::other("a thread do pnputil terminou com erro"))??;
+        // Vale o que o Windows diz: um dispositivo em uso pode só mudar ao
+        // reiniciar o computador.
+        if self.is_silenced(id) == Some(silenced) {
+            Ok(())
+        } else {
+            Err(io::Error::other(format!(
+                "o Windows não aplicou a mudança (pnputil: {code})"
+            )))
+        }
+    }
+}
+
+/// `None` para um identificador que não poderia ir entre aspas num comando com
+/// permissão de administrador. Ele pode ter vindo do arquivo de preferências.
+fn pnputil_arguments(id: &str, silenced: bool) -> Option<String> {
+    let valid = !id.is_empty()
+        && !id.ends_with('\\')
+        && !id
+            .chars()
+            .any(|letter| letter == '"' || letter.is_control());
+    let action = if silenced {
+        "/disable-device"
+    } else {
+        "/enable-device"
+    };
+    valid.then(|| format!("{action} \"{id}\""))
+}
+
+/// Roda o `pnputil` do Windows como administrador e devolve o código de saída.
+fn run_elevated(arguments: &str) -> io::Result<u32> {
+    let mut directory = [0u16; 260];
+    // SAFETY: o tamanho do buffer vai junto com a fatia.
+    let length = unsafe { GetSystemDirectoryW(Some(&mut directory)) } as usize;
+    if length == 0 || length >= directory.len() {
+        return Err(io::Error::last_os_error());
+    }
+    // Caminho completo: nenhum outro `pnputil.exe` ganha a permissão.
+    let program = wide(&format!(
+        "{}\\pnputil.exe",
+        String::from_utf16_lossy(&directory[..length])
+    ));
+    let arguments = wide(arguments);
+    let mut info = SHELLEXECUTEINFOW {
+        cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
+        fMask: SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC,
+        lpVerb: w!("runas"),
+        lpFile: PCWSTR(program.as_ptr()),
+        lpParameters: PCWSTR(arguments.as_ptr()),
+        nShow: SW_HIDE.0,
+        ..Default::default()
+    };
+    // SAFETY: os textos terminam em zero e vivem até o fim da função.
+    unsafe {
+        // Já inicializado em outro modo também serve.
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        // Falha também quando o usuário recusa a permissão.
+        ShellExecuteExW(&mut info).map_err(io::Error::other)?;
+    }
+    let process = Handle(info.hProcess);
+    let mut code = 0;
+    // SAFETY: `process` é o identificador devolvido acima, ainda aberto.
+    unsafe {
+        WaitForSingleObject(process.0, INFINITE);
+        GetExitCodeProcess(process.0, &mut code).map_err(io::Error::other)?;
+    }
+    Ok(code)
+}
+
+fn wide(text: &str) -> Vec<u16> {
+    text.encode_utf16().chain([0]).collect()
+}
+
+fn locate(id: &str) -> Option<u32> {
+    let id = wide(id);
+    let mut handle = 0;
+    // SAFETY: `id` termina em zero.
+    let result =
+        unsafe { CM_Locate_DevNodeW(&mut handle, PCWSTR(id.as_ptr()), CM_LOCATE_DEVNODE_NORMAL) };
+    (result == CR_SUCCESS).then_some(handle)
 }
 
 /// Os caminhos das interfaces HID presentes, terminados em zero.
@@ -192,20 +302,7 @@ struct Node {
 
 fn read(path: &[u16]) -> Option<Controller> {
     let hid = open_gamepad(path)?;
-    let instance = interface_property(path, &DEVPKEY_Device_InstanceId)?;
-    let instance: Vec<u16> = instance.encode_utf16().chain([0]).collect();
-    let mut handle = 0;
-    // SAFETY: `instance` termina em zero.
-    let result = unsafe {
-        CM_Locate_DevNodeW(
-            &mut handle,
-            PCWSTR(instance.as_ptr()),
-            CM_LOCATE_DEVNODE_NORMAL,
-        )
-    };
-    if result != CR_SUCCESS {
-        return None;
-    }
+    let handle = locate(&interface_property(path, &DEVPKEY_Device_InstanceId)?)?;
 
     // Do controle até a raiz: o barramento pode estar acima do aparelho.
     let mut chain = vec![node(handle)?];
@@ -238,6 +335,7 @@ fn read(path: &[u16]) -> Option<Controller> {
         connection: connection(&ids, hid.vendor, hid.product, &name),
         id: device.id.clone(),
         name,
+        silenced: false,
     })
 }
 
@@ -424,6 +522,22 @@ mod tests {
                 .iter()
                 .all(|controller| !controller.name.is_empty())
         );
+    }
+
+    #[test]
+    fn only_a_quotable_id_reaches_the_elevated_command() {
+        assert_eq!(
+            pnputil_arguments(r"USB\VID_1\A", true).unwrap(),
+            r#"/disable-device "USB\VID_1\A""#
+        );
+        assert!(
+            pnputil_arguments(r"USB\A", false)
+                .unwrap()
+                .starts_with("/enable")
+        );
+        for refused in ["", "a\" /force", "a\\", "a\nb"] {
+            assert_eq!(pnputil_arguments(refused, true), None, "{refused:?}");
+        }
     }
 
     #[test]

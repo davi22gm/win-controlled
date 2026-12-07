@@ -4,6 +4,8 @@ mod store;
 
 use serde::{Deserialize, Serialize};
 
+use crate::controller::Controller;
+
 pub use store::{
     CONFIG_DIR_ENV, PreferencesWriter, StoreError, default_path, load, load_or_default, save,
 };
@@ -86,6 +88,9 @@ pub struct Preferences {
     /// A última página aberta.
     pub last_page: PagePreference,
     pub navigation: NavigationStyle,
+    /// Os controles que o app silenciou, para mostrá-los enquanto o Windows não
+    /// os lista.
+    pub silenced_controllers: Vec<Controller>,
     /// A última posição da janela; `None` até ela ser aberta pela primeira vez.
     /// Tabela no TOML: deve ser o último campo.
     pub window: Option<WindowPlacement>,
@@ -101,6 +106,7 @@ impl Default for Preferences {
             start_minimized: false,
             last_page: PagePreference::default(),
             navigation: NavigationStyle::default(),
+            silenced_controllers: Vec::new(),
             window: None,
         }
     }

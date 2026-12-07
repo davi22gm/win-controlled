@@ -45,6 +45,11 @@ do GPUI Kit, não da Zed Industries). Para atualizar, suba junto o `channel` em
   abertas sem leitura nem escrita. A conexão é deduzida em
   `wc-core/src/controller.rs`; um receptor novo que apareça como cabo entra em
   `DONGLES`. Chegadas e saídas vêm de `CM_Register_Notification`.
+- **Silenciar:** `pnputil /disable-device` no aparelho inteiro, elevado só nessa
+  hora. O Windows para de listá-lo, então o app o guarda em
+  `silenced_controllers` e confirma o estado antes de mostrá-lo. Sem driver de
+  terceiros; a desvantagem é que o próprio app também deixa de ler o controle
+  enquanto ele está silenciado.
 - **Preferências:** `%APPDATA%\Win-Controlled\settings.toml`, ou o diretório em
   `WIN_CONTROLLED_CONFIG_DIR`. Gravação atômica em thread própria.
 - **Iniciar com o Windows:** valor `Win-Controlled` em

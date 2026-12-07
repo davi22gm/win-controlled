@@ -41,6 +41,9 @@ cargo run -p wc-app --example make_icon
   (Bluetooth, dongle ou cabo). A lista se atualiza quando um dispositivo entra
   ou sai, e há um botão para atualizar. O Windows não diferencia um receptor de
   um cabo: isso é deduzido do modelo e do nome do aparelho.
+- Silenciar um controle o desativa no Windows (pede administrador), para acabar
+  com comandos duplicados em jogos e apps. Vale até ser reativado, mesmo com o
+  app fechado, e a lista o marca com o selo "Silenciado".
 - Configurações em duas colunas: à esquerda a busca e as seções App e Atalhos
   (esta ainda vazia).
 - Em App: iniciar automaticamente com o Windows, iniciar minimizado, minimizar

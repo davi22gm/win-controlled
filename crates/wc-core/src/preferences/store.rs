@@ -307,6 +307,12 @@ mod tests {
             close_behavior: CloseBehavior::Quit,
             start_minimized: true,
             last_page: PagePreference::Settings,
+            silenced_controllers: vec![crate::Controller {
+                id: r"USB\VID_1&PID_2\A".into(),
+                name: "Pad".into(),
+                connection: crate::Connection::Dongle,
+                silenced: false,
+            }],
             navigation: NavigationStyle::Sidebar,
             window: Some(WindowPlacement {
                 x: -20,

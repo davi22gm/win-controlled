@@ -2,8 +2,11 @@
 
 use std::io;
 
+use serde::{Deserialize, Serialize};
+
 /// Por onde o controle fala com o computador.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Connection {
     Bluetooth,
     /// Receptor sem fio USB.
@@ -13,18 +16,51 @@ pub enum Connection {
     Unknown,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Controller {
     /// Identifica o aparelho entre uma leitura e outra.
     pub id: String,
     pub name: String,
     pub connection: Connection,
+    /// Desativado no Windows: nenhum programa recebe os comandos dele. Quem
+    /// sabe é o sistema, então não é gravado.
+    #[serde(skip)]
+    pub silenced: bool,
 }
 
 /// Quem sabe ler os controles do sistema, fornecido por quem monta o app. A
 /// leitura pode demorar e não deve ser feita na thread da interface.
 pub trait Controllers: Send + Sync {
+    /// Os controles ativos. Os silenciados somem desta lista.
     fn list(&self) -> io::Result<Vec<Controller>>;
+
+    /// Se o aparelho está desativado; `None` se não está ligado ao computador.
+    fn is_silenced(&self, id: &str) -> Option<bool>;
+
+    /// Desativa ou reativa o aparelho. Bloqueia enquanto o Windows pede a
+    /// permissão de administrador, e só dá certo se a mudança já valer.
+    fn set_silenced(&self, id: &str, silenced: bool) -> io::Result<()>;
+}
+
+/// Os ativos e, dos que o app já silenciou, os que continuam desativados: o
+/// Windows deixa de listá-los, então vêm do que foi lembrado.
+pub fn with_silenced(
+    controllers: &dyn Controllers,
+    remembered: &[Controller],
+) -> io::Result<Vec<Controller>> {
+    let mut all = controllers.list()?;
+    for known in remembered {
+        if !all.iter().any(|controller| controller.id == known.id)
+            && controllers.is_silenced(&known.id) == Some(true)
+        {
+            all.push(Controller {
+                silenced: true,
+                ..known.clone()
+            });
+        }
+    }
+    all.sort_by(|a, b| (&a.name, &a.id).cmp(&(&b.name, &b.id)));
+    Ok(all)
 }
 
 /// Receptores que o nome sozinho não denuncia, por fabricante e produto.
@@ -70,6 +106,46 @@ mod tests {
 
     fn ids(ids: &[&str]) -> Vec<String> {
         ids.iter().map(ToString::to_string).collect()
+    }
+
+    struct Fake;
+
+    impl Controllers for Fake {
+        fn list(&self) -> io::Result<Vec<Controller>> {
+            Ok(vec![controller("active")])
+        }
+
+        fn is_silenced(&self, id: &str) -> Option<bool> {
+            match id {
+                "off" => Some(true),
+                "on" => Some(false),
+                _ => None,
+            }
+        }
+
+        fn set_silenced(&self, _: &str, _: bool) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    fn controller(id: &str) -> Controller {
+        Controller {
+            id: id.into(),
+            name: id.into(),
+            connection: Connection::Cable,
+            silenced: false,
+        }
+    }
+
+    #[test]
+    fn only_remembered_controllers_still_disabled_join_the_list() {
+        let remembered = ["off", "on", "gone", "active"].map(controller);
+        let all = with_silenced(&Fake, &remembered).unwrap();
+        let seen: Vec<_> = all
+            .iter()
+            .map(|controller| (controller.id.as_str(), controller.silenced))
+            .collect();
+        assert_eq!(seen, [("active", false), ("off", true)]);
     }
 
     #[test]

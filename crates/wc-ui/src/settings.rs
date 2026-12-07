@@ -2,7 +2,7 @@
 
 use gpui::{App, BorrowAppContext as _, Global, WindowAppearance};
 use wc_core::{
-    CloseBehavior, LanguagePreference, NavigationStyle, PagePreference, Preferences,
+    CloseBehavior, Controller, LanguagePreference, NavigationStyle, PagePreference, Preferences,
     ThemePreference, WindowPlacement, preferences::PreferencesWriter,
 };
 
@@ -72,6 +72,17 @@ impl Settings {
 
     pub fn set_start_minimized(minimized: bool, cx: &mut App) {
         Self::update(cx, |preferences| preferences.start_minimized = minimized);
+    }
+
+    /// Lembra ou esquece um controle silenciado.
+    pub fn remember_silenced(controller: &Controller, silenced: bool, cx: &mut App) {
+        Self::update(cx, |preferences| {
+            let known = &mut preferences.silenced_controllers;
+            known.retain(|other| other.id != controller.id);
+            if silenced {
+                known.push(controller.clone());
+            }
+        });
     }
 
     pub fn set_close_behavior(behavior: CloseBehavior, cx: &mut App) {
