@@ -15,7 +15,7 @@ use super::{
 };
 use crate::{
     assets::IconName,
-    components::{ButtonStyle, button, icon_button, modal},
+    components::{ButtonStyle, button, icon, icon_button, modal, row_icon_button},
     i18n::Strings,
     settings::Settings,
     theme::Palette,
@@ -186,10 +186,55 @@ impl ControlsPage {
                 .map(|index| self.profile_row(manage, &profiles, index, strings, colors, cx))
                 .collect(),
         };
+        // Só a busca deixa a lista de perfis vazia: sempre há o padrão.
         let empty = rows.is_empty().then(|| {
+            let clear = button(
+                "manage-clear-search",
+                strings.profile_clear_search,
+                ButtonStyle::Secondary,
+                true,
+                colors,
+                cx.listener(|this, _, _, cx| {
+                    this.profile_search
+                        .update(cx, |search, cx| search.clear(cx));
+                    cx.notify();
+                }),
+            );
             div()
-                .text_color(colors.text_muted)
-                .child(strings.profile_no_results)
+                .flex()
+                .flex_col()
+                .items_center()
+                .gap(px(8.))
+                .py(px(28.))
+                .px(px(16.))
+                .rounded(px(11.))
+                .border_1()
+                .border_dashed()
+                .border_color(colors.border)
+                .child(
+                    div()
+                        .size(px(44.))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded_full()
+                        .bg(colors.selected)
+                        .child(icon(IconName::Search, 20., colors.text_muted)),
+                )
+                .child(
+                    div()
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .child(strings.profile_no_results),
+                )
+                .child(
+                    div()
+                        .max_w_full()
+                        .truncate()
+                        .text_size(px(12.))
+                        .text_color(colors.text_muted)
+                        .child(format!("“{}”", query.trim())),
+                )
+                .child(div().pt(px(4.)).child(clear))
         });
         let title = match manage.sending {
             Some(Some(index)) => format!(
@@ -298,17 +343,30 @@ impl ControlsPage {
             )
             .when(!sending, |content| content.child(toolbar))
             .children(notice)
-            .child(
-                div()
-                    .id("manage-list")
-                    .max_h(list_height)
-                    .overflow_y_scroll()
-                    .flex()
-                    .flex_col()
-                    .gap(px(6.))
-                    .children(rows)
-                    .children(empty),
-            )
+            .when(!rows.is_empty(), |content| {
+                let rows = rows.into_iter().enumerate().map(|(at, row)| {
+                    div()
+                        .flex_none()
+                        .py(px(3.))
+                        .when(at > 0, |line| line.border_t_1().border_color(colors.border))
+                        .child(row)
+                });
+                content.child(
+                    div()
+                        .id("manage-list")
+                        .max_h(list_height)
+                        .overflow_y_scroll()
+                        .flex()
+                        .flex_col()
+                        .px(px(4.))
+                        .rounded(px(11.))
+                        .border_1()
+                        .border_color(colors.border)
+                        .bg(colors.surface)
+                        .children(rows),
+                )
+            })
+            .children(empty)
             .child(
                 div()
                     .flex()
@@ -339,7 +397,7 @@ impl ControlsPage {
         let name = profile_name(profiles, index, strings);
         let small = |id: &'static str, name, tooltip, enabled| {
             move |on_click: RowAction, cx: &mut Context<Self>| {
-                icon_button(
+                row_icon_button(
                     (id, index),
                     name,
                     tooltip,
@@ -353,10 +411,26 @@ impl ControlsPage {
         let row = div()
             .flex()
             .items_center()
-            .gap(px(6.))
-            .p(px(6.))
-            .rounded(px(9.))
-            .when(selected, |row| row.bg(colors.selected));
+            .relative()
+            .gap(px(4.))
+            .h(px(44.))
+            .pl(px(10.))
+            .pr(px(4.))
+            .rounded(px(7.))
+            .when(selected, |row| {
+                // A barra marca o perfil em uso, mesmo sob o ponteiro.
+                row.bg(colors.selected).child(
+                    div()
+                        .absolute()
+                        .left_0()
+                        .top(px(12.))
+                        .w(px(3.))
+                        .h(px(20.))
+                        .rounded(px(2.))
+                        .bg(colors.accent),
+                )
+            })
+            .when(!selected, |row| row.hover(|style| style.bg(colors.hover)));
 
         if manage.renaming == Some(index) {
             let ok = small("rename-ok", IconName::Check, strings.config_save, true)(
@@ -384,7 +458,8 @@ impl ControlsPage {
                 this.managed(|all| all.reorder(from, index), cx);
             }));
 
-        let row = row.child(number_chip(index, colors)).child(
+        let grip = icon(IconName::Grip, 14., colors.text_muted).flex_none();
+        let row = row.child(grip).child(number_chip(index, colors)).child(
             div()
                 .id(("profile-use", index))
                 .flex_1()

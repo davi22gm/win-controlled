@@ -14,7 +14,7 @@ mod text_input;
 mod title_bar;
 mod tooltip;
 
-pub use button::{ButtonStyle, button, icon_button};
+pub use button::{ButtonStyle, button, icon_button, row_icon_button};
 pub use icon::icon;
 pub use menu::{menu, menu_choice, menu_item, popover};
 pub use modal::modal;

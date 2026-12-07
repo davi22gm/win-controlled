@@ -133,6 +133,7 @@ pub struct Strings {
     pub profile_name_hint: &'static str,
     pub profile_search: &'static str,
     pub profile_no_results: &'static str,
+    pub profile_clear_search: &'static str,
     pub transfer_export: &'static str,
     pub transfer_import: &'static str,
     pub transfer_send: &'static str,

@@ -170,9 +170,7 @@ impl ControlsPage {
                     div()
                         .id(("transfer-target", at))
                         .p(px(8.))
-                        .rounded(px(9.))
-                        .border_1()
-                        .border_color(colors.border)
+                        .rounded(px(7.))
                         .cursor_pointer()
                         .hover(|style| style.bg(colors.hover))
                         .on_click(cx.listener(move |this, _, _, cx| {

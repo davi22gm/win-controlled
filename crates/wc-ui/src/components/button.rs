@@ -67,6 +67,30 @@ pub fn icon_button(
     colors: Palette,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
+    any_icon_button(id, name, tooltip, enabled, true, colors, on_click)
+}
+
+/// Como [`icon_button`], sem moldura, para as ações de uma linha de lista.
+pub fn row_icon_button(
+    id: impl Into<ElementId>,
+    name: IconName,
+    tooltip: &'static str,
+    enabled: bool,
+    colors: Palette,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> impl IntoElement {
+    any_icon_button(id, name, tooltip, enabled, false, colors, on_click)
+}
+
+fn any_icon_button(
+    id: impl Into<ElementId>,
+    name: IconName,
+    tooltip: &'static str,
+    enabled: bool,
+    framed: bool,
+    colors: Palette,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> impl IntoElement {
     let id = id.into();
     let button = div()
         .id(id.clone())
@@ -76,14 +100,20 @@ pub fn icon_button(
         .items_center()
         .justify_center()
         .rounded(px(9.))
-        .border_1()
-        .border_color(colors.border)
-        .bg(colors.raised)
-        .when(!enabled, |button| button.opacity(0.4))
+        .when(framed, |button| {
+            button
+                .border_1()
+                .border_color(colors.border)
+                .bg(colors.raised)
+        })
+        .when(!enabled, |button| {
+            button.opacity(if framed { 0.4 } else { 0.25 })
+        })
         .when(enabled, |button| {
             button
                 .cursor_pointer()
-                .hover(|style| style.bg(colors.hover))
+                // Sem moldura, o fundo precisa se destacar do realce da linha.
+                .hover(|style| style.bg(if framed { colors.hover } else { colors.border }))
                 .on_click(on_click)
         })
         .child(icon(name, 15., colors.text_secondary));

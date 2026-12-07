@@ -62,6 +62,7 @@ pub const STRINGS: Strings = Strings {
     profile_name_hint: "Profile name",
     profile_search: "Search profiles",
     profile_no_results: "No profile found.",
+    profile_clear_search: "Clear search",
     transfer_export: "Export",
     transfer_import: "Import",
     transfer_send: "Send",
