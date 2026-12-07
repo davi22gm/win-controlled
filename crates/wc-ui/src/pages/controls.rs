@@ -5,9 +5,10 @@ use std::{sync::Arc, time::Duration};
 
 use async_channel::Receiver;
 use gpui::{
-    AppContext as _, ClickEvent, Context, Entity, Hsla, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _, Subscription, Task,
-    Window, div, prelude::FluentBuilder as _, px,
+    Animation, AnimationExt as _, AppContext as _, ClickEvent, Context, Entity, Hsla,
+    InteractiveElement as _, IntoElement, ParentElement as _, Render,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Task, Transformation, Window, div,
+    ease_in_out, percentage, prelude::FluentBuilder as _, px,
 };
 use wc_core::{Connection, Controller, Controllers, controller::with_silenced};
 
@@ -23,6 +24,9 @@ use crate::{
 const LIST_WIDTH: f32 = 280.;
 /// Um aparelho chega em várias partes; a releitura espera todas.
 const SETTLE: Duration = Duration::from_millis(700);
+/// Uma volta do ícone de atualizar. A leitura é rápida demais para se ver; o
+/// giro mostra que ela aconteceu.
+const SPIN: Duration = Duration::from_millis(600);
 
 const fn connection_icon(connection: Connection) -> IconName {
     match connection {
@@ -84,6 +88,10 @@ pub struct ControlsPage {
     /// O controle cuja última mudança falhou.
     refused: Option<String>,
     search: Entity<TextInput>,
+    /// Quantas leituras já houve; cada uma reinicia o giro.
+    reads: usize,
+    /// O giro em andamento.
+    spinning: Option<Task<()>>,
     /// A leitura em andamento; uma nova cancela a anterior.
     reading: Option<Task<()>>,
     _watching: Task<()>,
@@ -118,6 +126,8 @@ impl ControlsPage {
             changing: None,
             refused: None,
             search,
+            reads: 0,
+            spinning: None,
             reading: None,
             _watching: watching,
             _search: searching,
@@ -128,6 +138,7 @@ impl ControlsPage {
 
     /// Relê os controles fora da thread da interface.
     fn refresh(&mut self, cx: &mut Context<Self>) {
+        self.spin(cx);
         let source = Arc::clone(&self.source);
         let remembered = Settings::preferences(cx).silenced_controllers.clone();
         let list = cx.background_spawn(async move { with_silenced(source.as_ref(), &remembered) });
@@ -146,6 +157,20 @@ impl ControlsPage {
                 cx.notify();
             });
         }));
+    }
+
+    fn spin(&mut self, cx: &mut Context<Self>) {
+        self.reads += 1;
+        // Parado depois da volta, para ela não se repetir ao reabrir a página.
+        self.spinning = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(SPIN).await;
+            // A falha só ocorre se a página já foi destruída.
+            let _ = this.update(cx, |this, cx| {
+                this.spinning = None;
+                cx.notify();
+            });
+        }));
+        cx.notify();
     }
 
     /// Silencia um controle ativo ou reativa um silenciado.
@@ -232,6 +257,20 @@ impl Render for ControlsPage {
                 )
             });
 
+        let arrows = icon(IconName::Refresh, 16., colors.text_secondary);
+        let arrows = if self.spinning.is_some() {
+            arrows
+                .with_animation(
+                    ("controls-spin", self.reads),
+                    Animation::new(SPIN).with_easing(ease_in_out),
+                    |arrows, progress| {
+                        arrows.with_transformation(Transformation::rotate(percentage(progress)))
+                    },
+                )
+                .into_any_element()
+        } else {
+            arrows.into_any_element()
+        };
         let refresh = div()
             .id("controls-refresh")
             .size(px(34.))
@@ -246,7 +285,7 @@ impl Render for ControlsPage {
             .hover(|style| style.bg(colors.hover))
             .tooltip(move |_, cx| cx.new(|_| Tooltip::new(strings.controls_refresh)).into())
             .on_click(cx.listener(|this, _, _, cx| this.refresh(cx)))
-            .child(icon(IconName::Refresh, 16., colors.text_secondary));
+            .child(arrows);
 
         let list = div()
             .w(px(LIST_WIDTH))
