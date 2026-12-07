@@ -418,7 +418,7 @@ fn controller_item(
                         .flex_wrap()
                         .gap(px(6.))
                         .child(
-                            chip(colors.border, colors.text_secondary)
+                            chip(colors.text_muted.opacity(0.45), colors.text_secondary)
                                 .child(icon(
                                     connection_icon(controller.connection),
                                     12.,
