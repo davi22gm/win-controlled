@@ -9,6 +9,7 @@ pub const STRINGS: Strings = Strings {
     controls_subtitle: "Your controllers",
     controls_search: "Search controllers",
     controls_refresh: "Refresh list",
+    controls_reloaded: "List refreshed",
     controls_empty: "No controller connected.",
     controls_no_results: "No controller found.",
     controls_error: "Could not list the controllers.",

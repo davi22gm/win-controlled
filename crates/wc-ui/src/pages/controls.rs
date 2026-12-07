@@ -27,6 +27,9 @@ const SETTLE: Duration = Duration::from_millis(700);
 /// Uma volta do ícone de atualizar. A leitura é rápida demais para se ver; o
 /// giro mostra que ela aconteceu.
 const SPIN: Duration = Duration::from_millis(600);
+/// Quanto tempo o aviso fica na tela.
+const TOAST: Duration = Duration::from_millis(2500);
+const TOAST_FADE: Duration = Duration::from_millis(180);
 
 const fn connection_icon(connection: Connection) -> IconName {
     match connection {
@@ -92,6 +95,10 @@ pub struct ControlsPage {
     reads: usize,
     /// O giro em andamento.
     spinning: Option<Task<()>>,
+    /// A próxima leitura concluída foi pedida pelo botão e deve ser avisada.
+    announce: bool,
+    /// O aviso na tela, até o tempo dele acabar.
+    toast: Option<Task<()>>,
     /// A leitura em andamento; uma nova cancela a anterior.
     reading: Option<Task<()>>,
     _watching: Task<()>,
@@ -128,6 +135,8 @@ impl ControlsPage {
             search,
             reads: 0,
             spinning: None,
+            announce: false,
+            toast: None,
             reading: None,
             _watching: watching,
             _search: searching,
@@ -154,6 +163,27 @@ impl ControlsPage {
                         this.controllers.clear();
                     }
                 }
+                if std::mem::take(&mut this.announce) {
+                    this.show_toast(cx);
+                }
+                cx.notify();
+            });
+        }));
+    }
+
+    /// O botão: relê e avisa quando terminar.
+    fn reload(&mut self, cx: &mut Context<Self>) {
+        self.announce = true;
+        self.toast = None;
+        self.refresh(cx);
+    }
+
+    fn show_toast(&mut self, cx: &mut Context<Self>) {
+        self.toast = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(TOAST).await;
+            // A falha só ocorre se a página já foi destruída.
+            let _ = this.update(cx, |this, cx| {
+                this.toast = None;
                 cx.notify();
             });
         }));
@@ -284,7 +314,7 @@ impl Render for ControlsPage {
             .cursor_pointer()
             .hover(|style| style.bg(colors.hover))
             .tooltip(move |_, cx| cx.new(|_| Tooltip::new(strings.controls_refresh)).into())
-            .on_click(cx.listener(|this, _, _, cx| this.refresh(cx)))
+            .on_click(cx.listener(|this, _, _, cx| this.reload(cx)))
             .child(arrows);
 
         let list = div()
@@ -367,7 +397,36 @@ impl Render for ControlsPage {
                 )
         });
 
-        scaffold(
+        let toast = self.toast.is_some().then(|| {
+            let (name, color, message) = if self.failed {
+                (IconName::Close, colors.warning, strings.controls_error)
+            } else {
+                (IconName::Check, colors.accent, strings.controls_reloaded)
+            };
+            div()
+                .absolute()
+                .right(px(18.))
+                .bottom(px(18.))
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .px(px(14.))
+                .py(px(10.))
+                .rounded(px(10.))
+                .border_1()
+                .border_color(colors.border)
+                .bg(colors.raised)
+                .shadow_md()
+                .child(icon(name, 14., color))
+                .child(message)
+                .with_animation(
+                    ("controls-toast", self.reads),
+                    Animation::new(TOAST_FADE).with_easing(ease_in_out),
+                    |toast, progress| toast.opacity(progress),
+                )
+        });
+
+        let page = scaffold(
             strings.nav_controls,
             strings.controls_subtitle,
             colors,
@@ -378,7 +437,9 @@ impl Render for ControlsPage {
                 .gap(px(18.))
                 .child(list)
                 .child(div().flex_1().min_w_0().h_full().children(content)),
-        )
+        );
+
+        div().relative().size_full().child(page).children(toast)
     }
 }
 

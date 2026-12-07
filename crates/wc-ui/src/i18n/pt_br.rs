@@ -9,6 +9,7 @@ pub const STRINGS: Strings = Strings {
     controls_subtitle: "Seus controles",
     controls_search: "Buscar controle",
     controls_refresh: "Atualizar lista",
+    controls_reloaded: "Lista atualizada",
     controls_empty: "Nenhum controle conectado.",
     controls_no_results: "Nenhum controle encontrado.",
     controls_error: "Não foi possível listar os controles.",

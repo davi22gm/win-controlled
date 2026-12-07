@@ -80,6 +80,7 @@ pub struct Strings {
     pub controls_subtitle: &'static str,
     pub controls_search: &'static str,
     pub controls_refresh: &'static str,
+    pub controls_reloaded: &'static str,
     pub controls_empty: &'static str,
     pub controls_no_results: &'static str,
     pub controls_error: &'static str,
