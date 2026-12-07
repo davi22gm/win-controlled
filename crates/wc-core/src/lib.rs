@@ -6,6 +6,7 @@
 pub mod autostart;
 pub mod controller;
 pub mod files;
+pub mod input;
 pub mod log;
 pub mod preferences;
 pub mod tray;

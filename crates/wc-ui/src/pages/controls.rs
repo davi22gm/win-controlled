@@ -3,6 +3,8 @@
 
 use std::{sync::Arc, time::Duration};
 
+mod live;
+
 use async_channel::Receiver;
 use gpui::{
     Animation, AnimationExt as _, AppContext as _, ClickEvent, Context, Entity, Hsla,
@@ -10,7 +12,11 @@ use gpui::{
     StatefulInteractiveElement as _, Styled as _, Subscription, Task, Transformation, Window, div,
     ease_in_out, percentage, prelude::FluentBuilder as _, px,
 };
-use wc_core::{Connection, Controller, Controllers, controller::with_silenced};
+use wc_core::{
+    Connection, Controller, Controllers,
+    controller::with_silenced,
+    input::{Input, vendor_name},
+};
 
 use super::{scaffold, search::matches};
 use crate::{
@@ -30,6 +36,8 @@ const SPIN: Duration = Duration::from_millis(600);
 /// Quanto tempo o aviso fica na tela.
 const TOAST: Duration = Duration::from_millis(2500);
 const TOAST_FADE: Duration = Duration::from_millis(180);
+/// Intervalo da leitura ao vivo, perto de um quadro da tela.
+const POLL: Duration = Duration::from_millis(16);
 
 const fn connection_icon(connection: Connection) -> IconName {
     match connection {
@@ -78,6 +86,15 @@ fn shown<'a>(chosen: Option<&str>, found: &[&'a Controller]) -> Option<&'a Contr
         .copied()
 }
 
+/// O controle em teste. Descartar a tarefa fecha o aparelho.
+struct Live {
+    id: String,
+    /// `None` até abrir.
+    input: Option<Input>,
+    failed: bool,
+    _reading: Task<()>,
+}
+
 pub struct ControlsPage {
     source: Arc<dyn Controllers>,
     controllers: Vec<Controller>,
@@ -86,6 +103,8 @@ pub struct ControlsPage {
     /// O identificador do controle escolhido.
     chosen: Option<String>,
     scroll: ScrollbarState,
+    details_scroll: ScrollbarState,
+    live: Option<Live>,
     /// O controle sendo silenciado ou reativado.
     changing: Option<String>,
     /// O controle cuja última mudança falhou.
@@ -130,6 +149,8 @@ impl ControlsPage {
             failed: false,
             chosen: None,
             scroll: ScrollbarState::default(),
+            details_scroll: ScrollbarState::default(),
+            live: None,
             changing: None,
             refused: None,
             search,
@@ -156,6 +177,9 @@ impl ControlsPage {
             // A falha só ocorre se a página já foi destruída.
             let _ = this.update(cx, |this, cx| {
                 this.failed = result.is_err();
+                if this.live.as_ref().is_some_and(|live| live.failed) {
+                    this.live = None;
+                }
                 match result {
                     Ok(controllers) => this.controllers = controllers,
                     Err(error) => {
@@ -189,6 +213,55 @@ impl ControlsPage {
         }));
     }
 
+    /// Passa a ler `target`, se ainda não é o controle em teste.
+    fn follow(&mut self, target: Option<String>, cx: &mut Context<Self>) {
+        if self.live.as_ref().map(|live| &live.id) == target.as_ref() {
+            return;
+        }
+        self.live = target.map(|id| {
+            let source = Arc::clone(&self.source);
+            let opened = id.clone();
+            let opening = cx.background_spawn(async move { source.open(&opened) });
+            let reading = cx.spawn(async move |this, cx| {
+                let mut reader = opening.await;
+                loop {
+                    let result = match &mut reader {
+                        Ok(reader) => reader.read(),
+                        Err(error) => Err(std::io::Error::other(error.to_string())),
+                    };
+                    let failed = result.is_err();
+                    if let Err(error) = &result {
+                        wc_core::log!("não foi possível ler o controle: {error}");
+                    }
+                    let alive = this.update(cx, |this, cx| {
+                        let Some(live) = &mut this.live else { return };
+                        let input = result.ok();
+                        if live.input != input || live.failed != failed {
+                            live.input = input;
+                            live.failed = failed;
+                            cx.notify();
+                        }
+                    });
+                    if failed || alive.is_err() {
+                        break;
+                    }
+                    cx.background_executor().timer(POLL).await;
+                }
+            });
+            Live {
+                id,
+                input: None,
+                failed: false,
+                _reading: reading,
+            }
+        });
+    }
+
+    /// Fecha o controle em teste quando a página ou a janela sai da tela.
+    pub fn pause(&mut self) {
+        self.live = None;
+    }
+
     fn spin(&mut self, cx: &mut Context<Self>) {
         self.reads += 1;
         // Parado depois da volta, para ela não se repetir ao reabrir a página.
@@ -214,6 +287,7 @@ impl ControlsPage {
             Settings::remember_silenced(&controller, true, cx);
         }
         self.changing = Some(controller.id.clone());
+        self.live = None;
         self.refused = None;
         self.chosen = Some(controller.id.clone());
         let source = Arc::clone(&self.source);
@@ -253,6 +327,14 @@ impl Render for ControlsPage {
         let query = self.search.read(cx).content().to_string();
         let found = found(&self.controllers, &query, strings);
         let current = shown(self.chosen.as_deref(), &found);
+        let target = current
+            .filter(|current| !current.silenced && self.changing.is_none())
+            .map(|current| current.id.clone());
+        // Antes de `follow`, que precisa da página inteira.
+        let current = current.cloned();
+        let found: Vec<Controller> = found.into_iter().cloned().collect();
+        self.follow(target, cx);
+        let current = current.as_ref();
 
         let items = found.iter().enumerate().map(|(index, controller)| {
             let id = controller.id.clone();
@@ -374,6 +456,21 @@ impl Render for ControlsPage {
                         }))
                 })
                 .child(label);
+            let test = self.live.as_ref().filter(|live| live.id == controller.id);
+            let note = |text| div().text_color(colors.text_muted).child(text);
+            let test = match test {
+                _ if controller.silenced => note(strings.test_silenced),
+                Some(Live {
+                    input: Some(input), ..
+                }) => div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(12.))
+                    .child(note_counts(input, strings, colors))
+                    .child(live::test(input, strings, colors)),
+                Some(Live { failed: true, .. }) => note(strings.test_error),
+                _ => div(),
+            };
             details(controller, strings, colors)
                 .child(
                     div()
@@ -395,7 +492,19 @@ impl Render for ControlsPage {
                         )
                     },
                 )
+                .child(
+                    div()
+                        .pt(px(14.))
+                        .text_size(px(14.))
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .child(strings.test_title),
+                )
+                .child(test)
+                .pr(px(14.))
+                .pb(px(8.))
         });
+        let content = content
+            .map(|content| scroll_area("controls-details", &self.details_scroll, colors, content));
 
         let toast = self.toast.is_some().then(|| {
             let (name, color, message) = if self.failed {
@@ -436,11 +545,56 @@ impl Render for ControlsPage {
                 .flex()
                 .gap(px(18.))
                 .child(list)
-                .child(div().flex_1().min_w_0().h_full().children(content)),
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .h_full()
+                        .flex()
+                        .flex_col()
+                        .children(content),
+                ),
         );
 
         div().relative().size_full().child(page).children(toast)
     }
+}
+
+/// Quantos botões, eixos e direcionais o controle declara.
+fn note_counts(input: &Input, strings: &'static Strings, colors: Palette) -> gpui::Div {
+    div()
+        .text_size(px(12.))
+        .text_color(colors.text_muted)
+        .child(format!(
+            "{}: {} · {}: {} · {}: {}",
+            strings.test_buttons,
+            input.buttons.len(),
+            strings.test_axes,
+            input.axis_count(),
+            strings.test_dpads,
+            usize::from(input.dpad.is_some()),
+        ))
+}
+
+/// Fabricante, modelo e revisão; vazio se o aparelho não os informou.
+fn model(controller: &Controller, strings: &'static Strings) -> Option<String> {
+    if controller.vendor == 0 {
+        return None;
+    }
+    let vendor = match vendor_name(controller.vendor) {
+        Some(name) => format!("{name} ({:04X})", controller.vendor),
+        None => format!("{:04X}", controller.vendor),
+    };
+    let mut text = format!(
+        "{}: {vendor} · {}: {:04X}",
+        strings.test_vendor, strings.test_model, controller.product,
+    );
+    // A revisão é escrita em BCD: 0x0114 é a 1.14.
+    if controller.revision != 0 {
+        let (major, minor) = (controller.revision >> 8, controller.revision & 0xff);
+        text += &format!(" · {}: {major:x}.{minor:02x}", strings.test_revision);
+    }
+    Some(text)
 }
 
 /// Um controle na lista: ícone da conexão, nome e conexão.
@@ -543,6 +697,12 @@ fn details(controller: &Controller, strings: &'static Strings, colors: Palette) 
                 .text_color(colors.text_muted)
                 .child(format!("ID: {}", controller.id)),
         )
+        .children(model(controller, strings).map(|text| {
+            div()
+                .text_size(px(12.))
+                .text_color(colors.text_muted)
+                .child(text)
+        }))
 }
 
 #[cfg(test)]
@@ -555,6 +715,9 @@ mod tests {
             id: id.into(),
             name: name.into(),
             connection,
+            vendor: 0,
+            product: 0,
+            revision: 0,
             silenced: false,
         }
     }

@@ -4,6 +4,8 @@ use std::io;
 
 use serde::{Deserialize, Serialize};
 
+use crate::input::LiveInput;
+
 /// Por onde o controle fala com o computador.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -22,6 +24,14 @@ pub struct Controller {
     pub id: String,
     pub name: String,
     pub connection: Connection,
+    /// Códigos USB do fabricante e do modelo, e a revisão informada pelo
+    /// aparelho. Zero quando desconhecidos.
+    #[serde(default)]
+    pub vendor: u16,
+    #[serde(default)]
+    pub product: u16,
+    #[serde(default)]
+    pub revision: u16,
     /// Desativado no Windows: nenhum programa recebe os comandos dele. Quem
     /// sabe é o sistema, então não é gravado.
     #[serde(skip)]
@@ -33,6 +43,9 @@ pub struct Controller {
 pub trait Controllers: Send + Sync {
     /// Os controles ativos. Os silenciados somem desta lista.
     fn list(&self) -> io::Result<Vec<Controller>>;
+
+    /// Abre o controle para o teste ao vivo.
+    fn open(&self, id: &str) -> io::Result<Box<dyn LiveInput>>;
 
     /// Se o aparelho está desativado; `None` se não está ligado ao computador.
     fn is_silenced(&self, id: &str) -> Option<bool>;
@@ -123,6 +136,10 @@ mod tests {
             }
         }
 
+        fn open(&self, _: &str) -> io::Result<Box<dyn LiveInput>> {
+            Err(io::Error::other("sem aparelho"))
+        }
+
         fn set_silenced(&self, _: &str, _: bool) -> io::Result<()> {
             Ok(())
         }
@@ -133,6 +150,9 @@ mod tests {
             id: id.into(),
             name: id.into(),
             connection: Connection::Cable,
+            vendor: 0,
+            product: 0,
+            revision: 0,
             silenced: false,
         }
     }

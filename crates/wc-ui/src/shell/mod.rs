@@ -83,7 +83,11 @@ impl Shell {
         let visibility = window.observe_window_visibility(move |visibility, _, cx| {
             if !visibility.is_visible() {
                 // A falha só ocorre se a janela já foi destruída.
-                let _ = shell.update(cx, |this, cx| this.minimize_to_tray(cx));
+                let _ = shell.update(cx, |this, cx| {
+                    // Sem janela na tela, não há por que ler o controle.
+                    this.controls_page.update(cx, |page, _| page.pause());
+                    this.minimize_to_tray(cx);
+                });
             }
         });
 
@@ -151,6 +155,7 @@ impl Shell {
             // Um campo de texto que saiu da tela não pode ficar com o foco, ou o
             // `Esc` deixa de chegar.
             window.focus(&self.focus, cx);
+            self.controls_page.update(cx, |page, _| page.pause());
             if page == Page::Settings {
                 self.settings_page.update(cx, |page, cx| page.open(cx));
             }

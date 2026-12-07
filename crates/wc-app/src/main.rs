@@ -3,6 +3,7 @@
 
 mod autostart;
 mod controllers;
+mod input;
 mod instance;
 mod tray;
 

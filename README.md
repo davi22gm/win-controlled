@@ -44,6 +44,8 @@ cargo run -p wc-app --example make_icon
 - Silenciar um controle o desativa no Windows (pede administrador), para acabar
   com comandos duplicados em jogos e apps. Vale até ser reativado, mesmo com o
   app fechado, e a lista o marca com o selo "Silenciado".
+- Detalhes do controle escolhido: ID, fabricante, modelo, revisão e quantidade de
+  botões e eixos, com teste ao vivo de analógicos, gatilhos, direcional e botões.
 - Configurações em duas colunas: à esquerda a busca e as seções App e Atalhos
   (esta ainda vazia).
 - Em App: iniciar automaticamente com o Windows, iniciar minimizado, minimizar

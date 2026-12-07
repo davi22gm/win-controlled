@@ -9,7 +9,7 @@
 use std::{ffi::c_void, io, thread};
 
 use async_channel::Sender;
-use wc_core::{Controller, Controllers, controller::connection};
+use wc_core::{Controller, Controllers, controller::connection, input::LiveInput};
 use windows::{
     Win32::{
         Devices::{
@@ -53,6 +53,8 @@ use windows::{
     core::{GUID, PCWSTR, w},
 };
 
+use crate::input;
+
 /// Página "Generic Desktop" do HID e os usos de joystick e gamepad.
 const GENERIC_DESKTOP: u16 = 0x01;
 const JOYSTICK: u16 = 0x04;
@@ -75,6 +77,17 @@ impl Controllers for WindowsControllers {
         }
         controllers.sort_by(|a, b| (&a.name, &a.id).cmp(&(&b.name, &b.id)));
         Ok(controllers)
+    }
+
+    fn open(&self, id: &str) -> io::Result<Box<dyn LiveInput>> {
+        if let Some(xbox) = input::open_xbox(id) {
+            return xbox;
+        }
+        let path = hid_interfaces()?
+            .into_iter()
+            .find(|path| read(path).is_some_and(|controller| controller.id == id))
+            .ok_or_else(|| io::Error::other("o controle não está mais ligado"))?;
+        input::open_hid(&path)
     }
 
     fn is_silenced(&self, id: &str) -> Option<bool> {
@@ -219,11 +232,12 @@ fn hid_interfaces() -> io::Result<Vec<Vec<u16>>> {
 struct Hid {
     vendor: u16,
     product: u16,
+    revision: u16,
     name: Option<String>,
 }
 
 /// Fecha o identificador ao sair de escopo.
-struct Handle(HANDLE);
+pub(crate) struct Handle(pub(crate) HANDLE);
 
 impl Drop for Handle {
     fn drop(&mut self) {
@@ -290,6 +304,7 @@ fn open_gamepad(path: &[u16]) -> Option<Hid> {
     Some(Hid {
         vendor: attributes.VendorID,
         product: attributes.ProductID,
+        revision: attributes.VersionNumber,
         name: named.then(|| text(&name)).filter(|name| !name.is_empty()),
     })
 }
@@ -335,6 +350,9 @@ fn read(path: &[u16]) -> Option<Controller> {
         connection: connection(&ids, hid.vendor, hid.product, &name),
         id: device.id.clone(),
         name,
+        vendor: hid.vendor,
+        product: hid.product,
+        revision: hid.revision,
         silenced: false,
     })
 }
@@ -516,6 +534,13 @@ mod tests {
         // Visível com `-- --nocapture`.
         for controller in &controllers {
             println!("{controller:?}");
+        }
+        // Cada um deve abrir e responder à leitura ao vivo.
+        for controller in &controllers {
+            let input = WindowsControllers
+                .open(&controller.id)
+                .and_then(|mut input| input.read());
+            println!("{input:?}");
         }
         assert!(
             controllers
