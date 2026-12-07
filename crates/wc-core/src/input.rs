@@ -2,6 +2,9 @@
 
 use std::io;
 
+const STICK_SLACK: f32 = 0.25;
+const TRIGGER_SLACK: f32 = 0.1;
+
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Stick {
     /// De -1 (esquerda) a 1 (direita).
@@ -29,6 +32,24 @@ impl Input {
     /// Quantos eixos o controle tem, contando analógicos e gatilhos.
     pub fn axis_count(&self) -> usize {
         self.sticks.len() * 2 + self.triggers.len() + self.axes.len()
+    }
+
+    /// Se alguém está mexendo no controle. As folgas ignoram um analógico ou
+    /// gatilho que não volta exatamente ao zero. Os eixos sem papel conhecido não
+    /// têm um zero certo, e são comparados com os de `rest`, a primeira leitura.
+    pub fn is_active(&self, rest: &Self) -> bool {
+        self.buttons.contains(&true)
+            || self.dpad.is_some_and(|dpad| dpad.contains(&true))
+            || self
+                .sticks
+                .iter()
+                .any(|stick| stick.x.abs() > STICK_SLACK || stick.y.abs() > STICK_SLACK)
+            || self.triggers.iter().any(|&value| value > TRIGGER_SLACK)
+            || self
+                .axes
+                .iter()
+                .zip(&rest.axes)
+                .any(|(now, rest)| (now - rest).abs() > STICK_SLACK)
     }
 }
 
@@ -81,6 +102,36 @@ pub const fn vendor_name(vendor: u16) -> Option<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn drift_is_not_activity() {
+        let rest = Input {
+            axes: vec![-1.],
+            ..Input::default()
+        };
+        let drifting = Input {
+            sticks: vec![Stick { x: 0.1, y: -0.1 }],
+            triggers: vec![0.05],
+            ..rest.clone()
+        };
+        assert!(!drifting.is_active(&rest));
+        for moved in [
+            Input {
+                buttons: vec![true],
+                ..rest.clone()
+            },
+            Input {
+                triggers: vec![0.5],
+                ..rest.clone()
+            },
+            Input {
+                axes: vec![0.],
+                ..rest.clone()
+            },
+        ] {
+            assert!(moved.is_active(&rest), "{moved:?}");
+        }
+    }
 
     #[test]
     fn values_become_fractions_of_their_range() {

@@ -1,7 +1,11 @@
 //! Página Controles: à esquerda a busca e a lista dos controles ligados, à
 //! direita o escolhido.
 
-use std::{sync::Arc, time::Duration};
+use std::{
+    collections::HashMap,
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 mod live;
 
@@ -38,6 +42,8 @@ const TOAST: Duration = Duration::from_millis(2500);
 const TOAST_FADE: Duration = Duration::from_millis(180);
 /// Intervalo da leitura ao vivo, perto de um quadro da tela.
 const POLL: Duration = Duration::from_millis(16);
+/// Quanto o ponto continua aceso, para um toque rápido ser visto.
+const GLOW: Duration = Duration::from_millis(250);
 
 const fn connection_icon(connection: Connection) -> IconName {
     match connection {
@@ -86,13 +92,42 @@ fn shown<'a>(chosen: Option<&str>, found: &[&'a Controller]) -> Option<&'a Contr
         .copied()
 }
 
-/// O controle em teste. Descartar a tarefa fecha o aparelho.
+/// Um controle sendo lido. Descartar a tarefa fecha o aparelho.
+#[derive(Default)]
 struct Live {
-    id: String,
     /// `None` até abrir.
     input: Option<Input>,
+    /// A primeira leitura.
+    rest: Input,
+    /// Quando houve o último comando.
+    touched: Option<Instant>,
+    /// O ponto da lista está aceso.
+    active: bool,
     failed: bool,
-    _reading: Task<()>,
+    _reading: Option<Task<()>>,
+}
+
+impl Live {
+    /// Guarda uma leitura; diz se a tela precisa ser redesenhada.
+    fn update(&mut self, input: Option<Input>, now: Instant) -> bool {
+        if self.input.is_none() {
+            self.rest = input.clone().unwrap_or_default();
+        }
+        if input
+            .as_ref()
+            .is_some_and(|input| input.is_active(&self.rest))
+        {
+            self.touched = Some(now);
+        }
+        let failed = input.is_none();
+        let active = !failed
+            && self
+                .touched
+                .is_some_and(|touched| now.duration_since(touched) < GLOW);
+        let changed = self.input != input || self.active != active || self.failed != failed;
+        (self.input, self.active, self.failed) = (input, active, failed);
+        changed
+    }
 }
 
 pub struct ControlsPage {
@@ -104,7 +139,8 @@ pub struct ControlsPage {
     chosen: Option<String>,
     scroll: ScrollbarState,
     details_scroll: ScrollbarState,
-    live: Option<Live>,
+    /// Os controles abertos, pelo identificador.
+    live: HashMap<String, Live>,
     /// O controle sendo silenciado ou reativado.
     changing: Option<String>,
     /// O controle cuja última mudança falhou.
@@ -150,7 +186,7 @@ impl ControlsPage {
             chosen: None,
             scroll: ScrollbarState::default(),
             details_scroll: ScrollbarState::default(),
-            live: None,
+            live: HashMap::new(),
             changing: None,
             refused: None,
             search,
@@ -177,9 +213,8 @@ impl ControlsPage {
             // A falha só ocorre se a página já foi destruída.
             let _ = this.update(cx, |this, cx| {
                 this.failed = result.is_err();
-                if this.live.as_ref().is_some_and(|live| live.failed) {
-                    this.live = None;
-                }
+                // Quem falhou é reaberto: o aparelho pode ter reconectado.
+                this.live.retain(|_, live| !live.failed);
                 match result {
                     Ok(controllers) => this.controllers = controllers,
                     Err(error) => {
@@ -213,53 +248,54 @@ impl ControlsPage {
         }));
     }
 
-    /// Passa a ler `target`, se ainda não é o controle em teste.
-    fn follow(&mut self, target: Option<String>, cx: &mut Context<Self>) {
-        if self.live.as_ref().map(|live| &live.id) == target.as_ref() {
-            return;
-        }
-        self.live = target.map(|id| {
-            let source = Arc::clone(&self.source);
-            let opened = id.clone();
-            let opening = cx.background_spawn(async move { source.open(&opened) });
-            let reading = cx.spawn(async move |this, cx| {
-                let mut reader = opening.await;
-                loop {
-                    let result = match &mut reader {
-                        Ok(reader) => reader.read(),
-                        Err(error) => Err(std::io::Error::other(error.to_string())),
-                    };
-                    let failed = result.is_err();
-                    if let Err(error) = &result {
-                        wc_core::log!("não foi possível ler o controle: {error}");
-                    }
-                    let alive = this.update(cx, |this, cx| {
-                        let Some(live) = &mut this.live else { return };
-                        let input = result.ok();
-                        if live.input != input || live.failed != failed {
-                            live.input = input;
-                            live.failed = failed;
-                            cx.notify();
-                        }
-                    });
-                    if failed || alive.is_err() {
-                        break;
-                    }
-                    cx.background_executor().timer(POLL).await;
-                }
-            });
-            Live {
-                id,
-                input: None,
-                failed: false,
-                _reading: reading,
+    /// Passa a ler os controles de `targets` e fecha os demais.
+    fn follow(&mut self, targets: &[String], cx: &mut Context<Self>) {
+        self.live.retain(|id, _| targets.contains(id));
+        for id in targets {
+            if !self.live.contains_key(id) {
+                let live = Live {
+                    _reading: Some(self.watch(id.clone(), cx)),
+                    ..Live::default()
+                };
+                self.live.insert(id.clone(), live);
             }
-        });
+        }
     }
 
-    /// Fecha o controle em teste quando a página ou a janela sai da tela.
+    fn watch(&self, id: String, cx: &mut Context<Self>) -> Task<()> {
+        let source = Arc::clone(&self.source);
+        let opened = id.clone();
+        let opening = cx.background_spawn(async move { source.open(&opened) });
+        cx.spawn(async move |this, cx| {
+            let mut reader = opening.await;
+            loop {
+                let result = match &mut reader {
+                    Ok(reader) => reader.read(),
+                    Err(error) => Err(std::io::Error::other(error.to_string())),
+                };
+                if let Err(error) = &result {
+                    wc_core::log!("não foi possível ler o controle: {error}");
+                }
+                let input = result.ok();
+                let failed = input.is_none();
+                let alive = this.update(cx, |this, cx| {
+                    if let Some(live) = this.live.get_mut(&id)
+                        && live.update(input, Instant::now())
+                    {
+                        cx.notify();
+                    }
+                });
+                if failed || alive.is_err() {
+                    break;
+                }
+                cx.background_executor().timer(POLL).await;
+            }
+        })
+    }
+
+    /// Fecha os controles quando a página ou a janela sai da tela.
     pub fn pause(&mut self) {
-        self.live = None;
+        self.live.clear();
     }
 
     fn spin(&mut self, cx: &mut Context<Self>) {
@@ -287,7 +323,7 @@ impl ControlsPage {
             Settings::remember_silenced(&controller, true, cx);
         }
         self.changing = Some(controller.id.clone());
-        self.live = None;
+        self.live.remove(&controller.id);
         self.refused = None;
         self.chosen = Some(controller.id.clone());
         let source = Arc::clone(&self.source);
@@ -327,13 +363,19 @@ impl Render for ControlsPage {
         let query = self.search.read(cx).content().to_string();
         let found = found(&self.controllers, &query, strings);
         let current = shown(self.chosen.as_deref(), &found);
-        let target = current
-            .filter(|current| !current.silenced && self.changing.is_none())
-            .map(|current| current.id.clone());
+        // Todos os ativos são lidos, para o ponto de cada um na lista.
+        let targets: Vec<String> = self
+            .controllers
+            .iter()
+            .filter(|controller| {
+                !controller.silenced && self.changing.as_ref() != Some(&controller.id)
+            })
+            .map(|controller| controller.id.clone())
+            .collect();
         // Antes de `follow`, que precisa da página inteira.
         let current = current.cloned();
         let found: Vec<Controller> = found.into_iter().cloned().collect();
-        self.follow(target, cx);
+        self.follow(&targets, cx);
         let current = current.as_ref();
 
         let items = found.iter().enumerate().map(|(index, controller)| {
@@ -342,6 +384,7 @@ impl Render for ControlsPage {
                 index,
                 controller,
                 current.is_some_and(|current| current.id == controller.id),
+                self.live.get(&controller.id).map(|live| live.active),
                 strings,
                 colors,
                 cx.listener(move |this, _, _, cx| this.choose(id.clone(), cx)),
@@ -456,7 +499,7 @@ impl Render for ControlsPage {
                         }))
                 })
                 .child(label);
-            let test = self.live.as_ref().filter(|live| live.id == controller.id);
+            let test = self.live.get(&controller.id);
             let note = |text| div().text_color(colors.text_muted).child(text);
             let test = match test {
                 _ if controller.silenced => note(strings.test_silenced),
@@ -602,6 +645,8 @@ fn controller_item(
     index: usize,
     controller: &Controller,
     active: bool,
+    // `None` quando o controle não está sendo lido.
+    input: Option<bool>,
     strings: &'static Strings,
     colors: Palette,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut gpui::App) + 'static,
@@ -649,6 +694,13 @@ fn controller_item(
                         }),
                 ),
         )
+        .children(input.map(|input| {
+            div().size(px(9.)).flex_none().rounded_full().bg(if input {
+                colors.success
+            } else {
+                colors.text_muted.opacity(0.35)
+            })
+        }))
 }
 
 /// Etiqueta pequena com borda.

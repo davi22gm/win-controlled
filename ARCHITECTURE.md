@@ -47,8 +47,8 @@ do GPUI Kit, não da Zed Industries). Para atualizar, suba junto o `channel` em
   `DONGLES`. Chegadas e saídas vêm de `CM_Register_Notification`.
 - **Teste ao vivo:** `wc-app/src/input.rs`, só leitura. Controles de Xbox pela
   interface XUSB de cada aparelho (não documentada; formato do OpenXInput), que
-  separa os gatilhos; os demais pelos relatórios HID. O aparelho é fechado
-  quando a página ou a janela sai da tela e antes de silenciar.
+  separa os gatilhos; os demais pelos relatórios HID. Todos os controles ativos
+  são lidos enquanto a página está na tela; cada um é fechado quando a página ou a janela sai da tela e antes de silenciar.
 - **Silenciar:** `pnputil /disable-device` no aparelho inteiro, elevado só nessa
   hora. O Windows para de listá-lo, então o app o guarda em
   `silenced_controllers` e confirma o estado antes de mostrá-lo. Sem driver de

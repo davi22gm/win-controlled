@@ -53,6 +53,8 @@ pub struct Palette {
     pub on_accent: Hsla,
     pub danger: Hsla,
     pub on_danger: Hsla,
+    /// Sinal de atividade.
+    pub success: Hsla,
     /// Texto de aviso.
     pub warning: Hsla,
 }
@@ -73,6 +75,7 @@ impl Palette {
             on_accent: color(0x10131a),
             danger: color(0xc42b1c),
             on_danger: color(0xffffff),
+            success: color(0x3fcf6e),
             warning: color(0xf5b94a),
         }
     }
@@ -92,6 +95,7 @@ impl Palette {
             on_accent: color(0xffffff),
             danger: color(0xc42b1c),
             on_danger: color(0xffffff),
+            success: color(0x1a9d4b),
             warning: color(0x9a6100),
         }
     }
