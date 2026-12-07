@@ -1,7 +1,8 @@
 //! A configuração do controle escolhido: o perfil, as faixas e o salvamento.
 
 use gpui::{
-    Context, Div, ParentElement as _, Styled as _, Window, div, prelude::FluentBuilder as _, px,
+    AppContext as _, Context, Div, InteractiveElement as _, ParentElement as _,
+    StatefulInteractiveElement as _, Styled as _, Window, div, prelude::FluentBuilder as _, px,
 };
 use wc_core::{
     Controller,
@@ -10,13 +11,14 @@ use wc_core::{
 
 use super::ControlsPage;
 use crate::{
-    components::{ButtonStyle, button, menu, menu_item, popover, select, slider},
+    assets::IconName,
+    components::{ButtonStyle, Tooltip, button, icon, menu, menu_item, popover, select, slider},
     i18n::Strings,
     settings::Settings,
     theme::Palette,
 };
 
-const SELECT_WIDTH: f32 = 230.;
+const SELECT_WIDTH: f32 = 200.;
 
 /// O nome mostrado: o padrão não tem nome guardado.
 pub fn profile_name(profiles: &ControllerProfiles, index: usize, strings: &Strings) -> String {
@@ -95,13 +97,10 @@ impl ControlsPage {
         controller: &Controller,
         strings: &'static Strings,
         colors: Palette,
-        window: &Window,
         cx: &mut Context<Self>,
     ) -> Div {
         let id = controller.id.as_str();
-        let profiles = Settings::profiles(id, cx);
         let config = self.config(id, cx);
-        let edited = self.drafts.contains_key(id);
 
         let rows = Part::ALL.map(|part| {
             let name = match part {
@@ -127,33 +126,12 @@ impl ControlsPage {
                 .child(high)
         });
 
-        let target = id.to_string();
-        let save = button(
-            "config-save",
-            strings.config_save,
-            ButtonStyle::Primary,
-            edited,
-            colors,
-            cx.listener(move |this, _, _, cx| this.save(&target, cx)),
-        );
-        let target = id.to_string();
-        let cancel = button(
-            "config-cancel",
-            strings.config_cancel,
-            ButtonStyle::Secondary,
-            edited,
-            colors,
-            cx.listener(move |this, _, _, cx| this.cancel(&target, cx)),
-        );
-
         div()
             .flex()
             .flex_col()
             .gap(px(10.))
             .max_w(px(460.))
-            .child(self.profile_bar(&profiles, edited, strings, colors, window, cx))
             .children(rows)
-            .child(div().flex().gap(px(8.)).child(save).child(cancel))
             .child(
                 div()
                     .text_size(px(12.))
@@ -162,21 +140,22 @@ impl ControlsPage {
             )
     }
 
-    /// A caixa de perfis e o botão de gerenciar. Com alterações por salvar, a
-    /// troca fica travada para nada se perder.
-    fn profile_bar(
+    /// Perfil, gerenciar, silenciar e, à direita, cancelar e salvar. Com
+    /// alterações por salvar, a troca de perfil fica travada para nada se perder.
+    pub(super) fn render_actions(
         &self,
-        profiles: &ControllerProfiles,
-        edited: bool,
+        controller: &Controller,
         strings: &'static Strings,
         colors: Palette,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Div {
+        let profiles = Settings::profiles(&controller.id, cx);
+        let edited = self.drafts.contains_key(&controller.id);
         let id = profiles.controller.clone();
         let trigger = select(
             "profile-select",
-            profile_name(profiles, profiles.selected, strings).into(),
+            profile_name(&profiles, profiles.selected, strings).into(),
             self.profile_menu,
             colors,
             cx.listener(move |this, _, _, cx| {
@@ -190,7 +169,7 @@ impl ControlsPage {
                 menu_item(
                     ("profile", index),
                     None,
-                    profile_name(profiles, index, strings),
+                    profile_name(&profiles, index, strings),
                     index == profiles.selected,
                     colors,
                     cx.listener(move |this, _, _, cx| {
@@ -229,22 +208,80 @@ impl ControlsPage {
             })
         });
         let target = id.clone();
-        let manage = button(
-            "profile-manage",
-            strings.profile_manage,
+        let manage = div()
+            .id("profile-manage")
+            .size(px(32.))
+            .flex_none()
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(px(9.))
+            .border_1()
+            .border_color(colors.border)
+            .bg(colors.raised)
+            .tooltip(move |_, cx| cx.new(|_| Tooltip::new(strings.profile_manage)).into())
+            .when(edited, |button| button.opacity(0.4))
+            .when(!edited, |button| {
+                button
+                    .cursor_pointer()
+                    .hover(|style| style.bg(colors.hover))
+                    .on_click(cx.listener(move |this, _, _, cx| this.manage(target.clone(), cx)))
+            })
+            .child(icon(IconName::Settings, 16., colors.text_secondary));
+
+        let label = if self.changing.as_deref() == Some(controller.id.as_str()) {
+            strings.controls_waiting
+        } else if controller.silenced {
+            strings.controls_unsilence
+        } else {
+            strings.controls_silence
+        };
+        let target = controller.clone();
+        // A explicação aparece ao pousar o ponteiro sobre o botão.
+        let silence = div()
+            .id("controls-silence-help")
+            .tooltip(move |_, cx| {
+                cx.new(|_| Tooltip::new(strings.controls_silence_body))
+                    .into()
+            })
+            .child(button(
+                "controls-silence",
+                label,
+                ButtonStyle::Secondary,
+                self.changing.is_none(),
+                colors,
+                cx.listener(move |this, _, _, cx| this.toggle_silenced(target.clone(), cx)),
+            ));
+
+        let target = id.clone();
+        let cancel = button(
+            "config-cancel",
+            strings.config_cancel,
             ButtonStyle::Secondary,
-            !edited,
+            edited,
             colors,
-            cx.listener(move |this, _, _, cx| this.manage(target.clone(), cx)),
+            cx.listener(move |this, _, _, cx| this.cancel(&target, cx)),
+        );
+        let target = id.clone();
+        let save = button(
+            "config-save",
+            strings.config_save,
+            ButtonStyle::Primary,
+            edited,
+            colors,
+            cx.listener(move |this, _, _, cx| this.save(&target, cx)),
         );
 
+        let note = |color, text| div().text_size(px(12.)).text_color(color).child(text);
         div()
             .flex()
             .flex_col()
             .gap(px(4.))
+            .pt(px(8.))
             .child(
                 div()
                     .flex()
+                    .flex_wrap()
                     .items_center()
                     .gap(px(8.))
                     .child(
@@ -254,16 +291,19 @@ impl ControlsPage {
                             .child(trigger)
                             .children(list),
                     )
-                    .child(manage),
+                    .child(manage)
+                    .child(silence)
+                    // Empurra cancelar e salvar para a direita.
+                    .child(div().flex_1())
+                    .child(div().flex().gap(px(8.)).child(cancel).child(save)),
             )
-            .when(edited, |bar| {
-                bar.child(
-                    div()
-                        .text_size(px(12.))
-                        .text_color(colors.text_muted)
-                        .child(strings.config_unsaved),
-                )
+            .when(edited, |actions| {
+                actions.child(note(colors.text_muted, strings.config_unsaved))
             })
+            .when(
+                self.refused.as_deref() == Some(controller.id.as_str()),
+                |actions| actions.child(note(colors.warning, strings.controls_silence_error)),
+            )
     }
 
     #[allow(clippy::too_many_arguments)]

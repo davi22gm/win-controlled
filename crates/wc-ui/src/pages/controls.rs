@@ -507,35 +507,6 @@ impl Render for ControlsPage {
             );
 
         let content = current.map(|controller| {
-            let busy = self.changing.is_some();
-            let label = if self.changing.as_deref() == Some(controller.id.as_str()) {
-                strings.controls_waiting
-            } else if controller.silenced {
-                strings.controls_unsilence
-            } else {
-                strings.controls_silence
-            };
-            let target = controller.clone();
-            let button = div()
-                .id("controls-silence")
-                .h(px(34.))
-                .px(px(14.))
-                .flex()
-                .items_center()
-                .rounded(px(9.))
-                .border_1()
-                .border_color(colors.border)
-                .bg(colors.raised)
-                .when(busy, |button| button.text_color(colors.text_muted))
-                .when(!busy, |button| {
-                    button
-                        .cursor_pointer()
-                        .hover(|style| style.bg(colors.hover))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.toggle_silenced(target.clone(), cx);
-                        }))
-                })
-                .child(label);
             let test = self.live.get(&controller.id);
             let note = |text| div().text_color(colors.text_muted).child(text);
             let test = match test {
@@ -555,28 +526,10 @@ impl Render for ControlsPage {
                 Some(Live { failed: true, .. }) => note(strings.test_error),
                 _ => div(),
             };
-            let settings = self.render_config(controller, strings, colors, window, cx);
+            let actions = self.render_actions(controller, strings, colors, window, cx);
+            let settings = self.render_config(controller, strings, colors, cx);
             details(controller, strings, colors)
-                .child(
-                    div()
-                        .pt(px(8.))
-                        .text_size(px(12.5))
-                        .text_color(colors.text_muted)
-                        .child(strings.controls_silence_body),
-                )
-                // `flex` para o botão ter só a largura do texto.
-                .child(div().flex().child(button))
-                .when(
-                    self.refused.as_deref() == Some(controller.id.as_str()),
-                    |content| {
-                        content.child(
-                            div()
-                                .text_size(px(12.5))
-                                .text_color(colors.warning)
-                                .child(strings.controls_silence_error),
-                        )
-                    },
-                )
+                .child(actions)
                 .child(
                     div()
                         .pt(px(14.))
