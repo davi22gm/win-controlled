@@ -537,6 +537,12 @@ fn details(controller: &Controller, strings: &'static Strings, colors: Palette) 
                 ))
                 .child(connection_label(controller.connection, strings)),
         )
+        .child(
+            div()
+                .text_size(px(12.))
+                .text_color(colors.text_muted)
+                .child(format!("ID: {}", controller.id)),
+        )
 }
 
 #[cfg(test)]
