@@ -21,10 +21,11 @@ use wc_core::{
     hub::{Binding, Chord, HubAction, HubInput, HubSystem, PadButton, PadState, Screen},
     keyboard::{Key, Keyboard, Output, position},
     recent::worth_keeping,
+    screenshot::ScreenCapture,
     windows::{Reached, Step, Windows, columns, step},
 };
 
-use crate::{settings::Settings, shell::native_window};
+use crate::{pages::screenshot_folder, settings::Settings, shell::native_window};
 use view::HubView;
 
 /// O passo das repetições.
@@ -34,13 +35,17 @@ const REPEAT_AFTER: Duration = Duration::from_millis(350);
 const REPEAT_EVERY: Duration = Duration::from_millis(80);
 /// Quanto uma tecla continua acesa depois de apertada.
 const FLASH: Duration = Duration::from_millis(140);
+/// Tempo para o HUB sair da tela antes da captura.
+const VANISH: Duration = Duration::from_millis(300);
+/// Quanto o aviso do print fica na tela.
+const NOTICE: Duration = Duration::from_millis(2500);
 /// Quanto o analógico esquerdo precisa sair do centro para navegar.
 const NAVIGATE: f32 = 0.55;
 /// Altura do teclado quando ele abre sem o HUB.
 const DOCK_HEIGHT: f32 = 534.;
 
 /// Os botões das opções no alto do HUB.
-const OPTIONS: usize = 4;
+const OPTIONS: usize = 5;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Direction {
@@ -71,6 +76,11 @@ impl Global for GlobalHub {}
 pub struct Hub {
     system: Rc<dyn HubSystem>,
     windows: Arc<dyn Windows>,
+    screen: Arc<dyn ScreenCapture>,
+    /// Escondido enquanto a tela é capturada.
+    capturing: bool,
+    /// O resultado do último print (se deu certo) e a tarefa que o apaga.
+    notice: Option<(bool, Task<()>)>,
     grid: grid::Grid,
     /// A janela marcada na grade.
     tile: Option<usize>,
@@ -108,6 +118,7 @@ impl Hub {
     pub fn init(
         system: Rc<dyn HubSystem>,
         windows: Arc<dyn Windows>,
+        screen: Arc<dyn ScreenCapture>,
         events: Receiver<HubInput>,
         cx: &mut App,
     ) {
@@ -127,6 +138,9 @@ impl Hub {
             Self {
                 system,
                 windows,
+                screen,
+                capturing: false,
+                notice: None,
                 grid: grid::Grid::default(),
                 tile: None,
                 enter_armed: false,
@@ -600,6 +614,44 @@ impl Hub {
         }
     }
 
+    /// Tira o HUB da tela, captura o monitor e o traz de volta.
+    fn take_screenshot(&mut self, cx: &mut Context<Self>) {
+        if self.capturing {
+            return;
+        }
+        let Some(folder) = screenshot_folder(self.screen.as_ref(), cx) else {
+            wc_core::log!("sem pasta para salvar o print");
+            return;
+        };
+        let (screen, area) = (Arc::clone(&self.screen), self.system.screen());
+        self.capturing = true;
+        self.notice = None;
+        self.refresh(cx);
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(VANISH).await;
+            let result = cx
+                .background_spawn(async move { screen.capture(area, &folder) })
+                .await;
+            if let Err(error) = &result {
+                wc_core::log!("não foi possível salvar o print: {error}");
+            }
+            // A falha só ocorre se o HUB já foi destruído.
+            let _ = this.update(cx, |this, cx| {
+                this.capturing = false;
+                let off = cx.spawn(async move |this, cx| {
+                    cx.background_executor().timer(NOTICE).await;
+                    let _ = this.update(cx, |this, cx| {
+                        this.notice = None;
+                        cx.notify();
+                    });
+                });
+                this.notice = Some((result.is_ok(), off));
+                this.refresh(cx);
+            });
+        })
+        .detach();
+    }
+
     /// Repete uma sugestão; ela passa a ser a mais recente.
     fn use_recent(&mut self, at: usize, cx: &mut Context<Self>) {
         let Some(item) = Settings::preferences(cx).recents.get(at).cloned() else {
@@ -622,12 +674,13 @@ impl Hub {
         cx.notify();
     }
 
-    /// Uma das opções do alto: teclado, cursor, configurações ou fechar.
+    /// Uma das opções do alto: teclado, cursor, print, configurações ou fechar.
     fn choose(&mut self, option: usize, cx: &mut Context<Self>) {
         match option {
             0 => self.toggle_keyboard(cx),
             1 => self.toggle_cursor(cx),
-            2 => {
+            2 => self.take_screenshot(cx),
+            3 => {
                 self.close(cx);
                 cx.emit(OpenSettings);
             }
@@ -757,7 +810,7 @@ fn clicking(down: bool, enabled: bool, pad: &PadState, trigger: PadButton) -> bo
 fn sync_windows(hub: &Entity<Hub>, cx: &mut App) {
     let state = hub.read(cx);
     let system = Rc::clone(&state.system);
-    let wanted = state.showing().then_some(state.open);
+    let wanted = (state.showing() && !state.capturing).then_some(state.open);
     let current = state.window;
 
     if current.map(|(_, full)| full) != wanted {

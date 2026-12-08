@@ -100,7 +100,7 @@ impl HubView {
         div()
             .id(("hub-option", index))
             .relative()
-            .w(px(190.))
+            .w(px(168.))
             .h(px(96.))
             .flex()
             .flex_col()
@@ -398,17 +398,25 @@ impl Render for HubView {
                 ))
                 .child(self.option(
                     2,
-                    IconName::Settings,
-                    strings.nav_settings,
+                    IconName::Camera,
+                    strings.hub_screenshot,
                     option == Some(2),
                     false,
                     colors,
                 ))
                 .child(self.option(
                     3,
+                    IconName::Settings,
+                    strings.nav_settings,
+                    option == Some(3),
+                    false,
+                    colors,
+                ))
+                .child(self.option(
+                    4,
                     IconName::Close,
                     strings.hub_close,
-                    option == Some(2),
+                    option == Some(4),
                     false,
                     colors,
                 ))
@@ -447,6 +455,23 @@ impl Render for HubView {
                     colors,
                 ))
         });
+        let notice = hub.notice.as_ref().map(|&(saved, _)| {
+            let (color, text) = if saved {
+                (colors.accent, strings.hub_screenshot_saved)
+            } else {
+                (colors.warning, strings.hub_screenshot_failed)
+            };
+            div().flex_none().flex().justify_center().child(
+                div()
+                    .px(px(14.))
+                    .py(px(8.))
+                    .rounded(px(10.))
+                    .border_1()
+                    .border_color(color)
+                    .bg(colors.raised)
+                    .child(text),
+            )
+        });
         let popup = hub
             .menu
             .as_ref()
@@ -476,6 +501,7 @@ impl Render for HubView {
             .when(open, |root| root.bg(colors.background.opacity(0.82)))
             .child(div().flex_none().children(options))
             // A grade ocupa o que sobra entre as opções e o teclado.
+            .children(notice)
             .children(tips)
             .child(div().flex_1().min_h_0().children(windows))
             .child(

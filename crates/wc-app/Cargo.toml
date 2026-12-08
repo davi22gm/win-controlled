@@ -14,6 +14,7 @@ path = "src/main.rs"
 wc-core.workspace = true
 wc-ui.workspace = true
 async-channel.workspace = true
+image.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 windows.workspace = true

@@ -30,7 +30,7 @@ use crate::{
     },
     hub::{Hub, OpenSettings},
     i18n::{Language, Strings},
-    pages::{ControlsPage, Page, SettingsPage},
+    pages::{ControlsPage, Page, ScreenshotsPage, SettingsPage},
     settings::Settings,
     theme::Palette,
 };
@@ -48,6 +48,7 @@ enum Menu {
 pub struct Shell {
     page: Page,
     controls_page: Entity<ControlsPage>,
+    screenshots_page: Entity<ScreenshotsPage>,
     settings_page: Entity<SettingsPage>,
     open_menu: Option<Menu>,
     focus: FocusHandle,
@@ -78,6 +79,10 @@ impl Shell {
 
         // O usuário pode ter mudado a inicialização pelo Gerenciador de Tarefas.
         let activation = cx.observe_window_activation(window, |this, window, cx| {
+            if window.is_window_active() && this.page == Page::Screenshots {
+                this.screenshots_page
+                    .update(cx, |page, cx| page.refresh(cx));
+            }
             if window.is_window_active() && this.page == Page::Settings {
                 this.reload_settings(cx);
                 // A Game Bar pode ter sido mudada nas Configurações do Windows.
@@ -127,6 +132,7 @@ impl Shell {
         let DesktopLink {
             controllers,
             controller_changes,
+            screen,
             requests,
             tray,
             ..
@@ -154,6 +160,7 @@ impl Shell {
         let shell = Self {
             page: start_page,
             controls_page: cx.new(|cx| ControlsPage::new(controllers, controller_changes, cx)),
+            screenshots_page: cx.new(|_| ScreenshotsPage::new(screen)),
             settings_page: cx.new(|cx| SettingsPage::new(autostart, cx)),
             open_menu: None,
             focus,
@@ -163,6 +170,11 @@ impl Shell {
             _hub: hub,
         };
         shell.sync_tray_labels(cx);
+        if shell.page == Page::Screenshots {
+            shell
+                .screenshots_page
+                .update(cx, |page, cx| page.refresh(cx));
+        }
         shell
     }
 
@@ -176,6 +188,10 @@ impl Shell {
                 .update(cx, |page, cx| page.stop_recording(cx));
             if page == Page::Settings {
                 self.settings_page.update(cx, |page, cx| page.open(cx));
+            }
+            if page == Page::Screenshots {
+                self.screenshots_page
+                    .update(cx, |page, cx| page.refresh(cx));
             }
         }
         if self.page != page || self.open_menu.is_some() {
@@ -218,7 +234,11 @@ impl Render for Shell {
         // Um identificador por página reinicia a transição a cada navegação.
         let page = div()
             .size_full()
-            .child(self.page.render(&self.controls_page, &self.settings_page))
+            .child(self.page.render(
+                &self.controls_page,
+                &self.screenshots_page,
+                &self.settings_page,
+            ))
             .with_animation(
                 self.page.id(),
                 Animation::new(PAGE_FADE).with_easing(ease_out_quint()),

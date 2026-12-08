@@ -31,6 +31,7 @@ macro_rules! icons {
 icons! {
     Bluetooth => "bluetooth",
     Cable => "cable",
+    Camera => "camera",
     Caret => "caret",
     Check => "check",
     ChevronDown => "chevron-down",

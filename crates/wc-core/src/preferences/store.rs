@@ -315,6 +315,7 @@ mod tests {
                 text: "ola".into(),
                 ..Default::default()
             }],
+            screenshots_dir: Some(PathBuf::from(r"D:\Prints")),
             shortcuts: {
                 let mut shortcuts = crate::hub::Shortcuts::default();
                 shortcuts.hub.primary = Default::default();

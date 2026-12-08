@@ -31,6 +31,7 @@ use wc_core::{
     AppRequest, Autostart, Controllers, Preferences, Tray, WindowPlacement,
     hub::{HubInput, HubSystem},
     preferences::PreferencesWriter,
+    screenshot::ScreenCapture,
     windows::Windows,
 };
 
@@ -46,6 +47,8 @@ pub struct DesktopLink {
     pub hub_inputs: Receiver<HubInput>,
     /// As janelas abertas, para a grade do HUB.
     pub windows: Arc<dyn Windows>,
+    /// A captura de tela, para os prints.
+    pub screen: Arc<dyn ScreenCapture>,
     /// Lê os controles ligados ao computador.
     pub controllers: Arc<dyn Controllers>,
     /// Avisa que um dispositivo entrou ou saiu.
@@ -79,6 +82,7 @@ pub fn run(
             hub::Hub::init(
                 Rc::clone(&desktop.hub),
                 Arc::clone(&desktop.windows),
+                Arc::clone(&desktop.screen),
                 desktop.hub_inputs.clone(),
                 cx,
             );

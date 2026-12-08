@@ -170,6 +170,10 @@ impl Settings {
         Self::update(cx, |preferences| preferences.recents.clear());
     }
 
+    pub fn set_screenshots_dir(folder: Option<std::path::PathBuf>, cx: &mut App) {
+        Self::update(cx, |preferences| preferences.screenshots_dir = folder);
+    }
+
     pub fn set_close_behavior(behavior: CloseBehavior, cx: &mut App) {
         Self::update(cx, |preferences| preferences.close_behavior = behavior);
     }

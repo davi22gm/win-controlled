@@ -38,6 +38,7 @@ pub enum LanguagePreference {
 pub enum PagePreference {
     #[default]
     Controls,
+    Screenshots,
     Settings,
 }
 
@@ -103,6 +104,8 @@ pub struct Preferences {
     pub recent_suggestions: bool,
     /// Palavras e combinações usadas no teclado virtual, a mais nova primeiro.
     pub recents: Vec<Recent>,
+    /// Onde os prints são salvos; sem ela, `Imagens\Win-Controlled`.
+    pub screenshots_dir: Option<std::path::PathBuf>,
     /// Os atalhos do HUB.
     pub shortcuts: Shortcuts,
     /// A última posição da janela; `None` até ela ser aberta pela primeira vez.
@@ -127,6 +130,7 @@ impl Default for Preferences {
             hub_columns: crate::windows::DEFAULT_COLUMNS,
             recent_suggestions: true,
             recents: Vec::new(),
+            screenshots_dir: None,
             shortcuts: Shortcuts::default(),
             window: None,
         }

@@ -194,6 +194,7 @@ impl Shell {
             .px(px(12.))
             .pb(px(8.))
             .child(tab(Page::Controls))
+            .child(tab(Page::Screenshots))
             .child(div().flex_1())
             .child(tab(Page::Settings))
     }
@@ -224,6 +225,7 @@ impl Shell {
             .pb(px(12.))
             .gap(px(6.))
             .child(item(Page::Controls))
+            .child(item(Page::Screenshots))
             .child(div().flex_1())
             .child(item(Page::Settings))
     }

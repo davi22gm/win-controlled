@@ -8,6 +8,7 @@ mod gamebar;
 mod hub;
 mod input;
 mod instance;
+mod screenshot;
 mod tray;
 mod windows_list;
 
@@ -79,6 +80,7 @@ fn main() -> ExitCode {
         hub: Rc::new(hub::WindowsHub::new()),
         hub_inputs,
         windows: Arc::new(windows_list::WindowsList),
+        screen: Arc::new(screenshot::WindowsScreen),
         controllers: Arc::new(WindowsControllers),
         controller_changes,
         autostarted: std::env::args().any(|argument| argument == AUTOSTART_FLAG),

@@ -1,6 +1,7 @@
 //! Páginas navegáveis pelo menu. Cada uma tem módulo próprio e é uma `Entity`.
 
 mod controls;
+mod screenshots;
 mod search;
 mod settings;
 
@@ -10,11 +11,13 @@ use wc_core::PagePreference;
 use crate::{assets::IconName, i18n::Strings, theme::Palette};
 
 pub use controls::ControlsPage;
+pub use screenshots::{ScreenshotsPage, folder as screenshot_folder};
 pub use settings::SettingsPage;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Page {
     Controls,
+    Screenshots,
     Settings,
 }
 
@@ -22,6 +25,7 @@ impl Page {
     pub const fn from_preference(preference: PagePreference) -> Self {
         match preference {
             PagePreference::Controls => Self::Controls,
+            PagePreference::Screenshots => Self::Screenshots,
             PagePreference::Settings => Self::Settings,
         }
     }
@@ -29,6 +33,7 @@ impl Page {
     pub const fn preference(self) -> PagePreference {
         match self {
             Self::Controls => PagePreference::Controls,
+            Self::Screenshots => PagePreference::Screenshots,
             Self::Settings => PagePreference::Settings,
         }
     }
@@ -36,6 +41,7 @@ impl Page {
     pub const fn id(self) -> &'static str {
         match self {
             Self::Controls => "page-controls",
+            Self::Screenshots => "page-screenshots",
             Self::Settings => "page-settings",
         }
     }
@@ -43,6 +49,7 @@ impl Page {
     pub const fn icon(self) -> IconName {
         match self {
             Self::Controls => IconName::Controller,
+            Self::Screenshots => IconName::Camera,
             Self::Settings => IconName::Settings,
         }
     }
@@ -50,6 +57,7 @@ impl Page {
     pub const fn title(self, strings: &'static Strings) -> &'static str {
         match self {
             Self::Controls => strings.nav_controls,
+            Self::Screenshots => strings.nav_screenshots,
             Self::Settings => strings.nav_settings,
         }
     }
@@ -57,10 +65,12 @@ impl Page {
     pub fn render(
         self,
         controls: &Entity<ControlsPage>,
+        screenshots: &Entity<ScreenshotsPage>,
         settings: &Entity<SettingsPage>,
     ) -> AnyElement {
         match self {
             Self::Controls => controls.clone().into_any_element(),
+            Self::Screenshots => screenshots.clone().into_any_element(),
             Self::Settings => settings.clone().into_any_element(),
         }
     }

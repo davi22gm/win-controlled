@@ -5133,6 +5133,7 @@ version = "0.1.0"
 dependencies = [
  "async-channel",
  "embed-resource",
+ "image",
  "resvg",
  "wc-core",
  "wc-ui",

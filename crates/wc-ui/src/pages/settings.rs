@@ -3,8 +3,8 @@
 
 use gpui::{
     AppContext as _, ClickEvent, Context, Div, Entity, HighlightStyle, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _,
-    StyledText, Subscription, Window, div, prelude::FluentBuilder as _, px,
+    IntoElement, ParentElement as _, PathPromptOptions, Render, StatefulInteractiveElement as _,
+    Styled as _, StyledText, Subscription, Window, div, prelude::FluentBuilder as _, px,
 };
 use wc_core::{
     Autostart, CloseBehavior, NavigationStyle, Preferences, backup,
@@ -110,6 +110,7 @@ impl Section {
                 strings.hub_columns_body,
                 strings.recents_title,
                 strings.recents_body,
+                strings.shots_folder_title,
             ],
         }
     }
@@ -516,6 +517,89 @@ impl SettingsPage {
                 control,
             ))
             .child(self.render_recents(strings, colors, cx))
+            .child(self.render_shots_folder(strings, colors, cx))
+    }
+
+    fn choose_shots_folder(&mut self, cx: &mut Context<Self>) {
+        let chosen = cx.prompt_for_paths(PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: false,
+            prompt: None,
+        });
+        cx.spawn(async move |this, cx| {
+            let folder = match chosen.await {
+                Ok(Ok(paths)) => paths.and_then(|paths| paths.into_iter().next()),
+                Ok(Err(error)) => {
+                    wc_core::log!("não foi possível escolher a pasta: {error}");
+                    None
+                }
+                Err(_) => None,
+            };
+            let Some(folder) = folder else { return };
+            // A falha só ocorre se a página já foi destruída.
+            let _ = this.update(cx, |_, cx| {
+                Settings::set_screenshots_dir(Some(folder), cx);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn render_shots_folder(
+        &self,
+        strings: &'static Strings,
+        colors: Palette,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let chosen = Settings::preferences(cx).screenshots_dir.clone();
+        let shown = chosen.as_ref().map_or_else(
+            || strings.shots_folder_default.to_string(),
+            |folder| folder.to_string_lossy().into_owned(),
+        );
+        let choose = button(
+            "shots-folder-choose",
+            strings.shots_folder_choose,
+            ButtonStyle::Secondary,
+            true,
+            colors,
+            cx.listener(|this, _, _, cx| this.choose_shots_folder(cx)),
+        );
+        let reset = button(
+            "shots-folder-reset",
+            strings.shots_folder_reset,
+            ButtonStyle::Secondary,
+            chosen.is_some(),
+            colors,
+            cx.listener(|_, _, _, cx| {
+                Settings::set_screenshots_dir(None, cx);
+                cx.notify();
+            }),
+        );
+        setting_row(
+            strings.shots_folder_title,
+            // O caminho muda com a escolha; a descrição é ele mesmo.
+            strings.shots_folder_body,
+            None,
+            &self.query(cx),
+            &[],
+            colors,
+            div()
+                .flex()
+                .flex_none()
+                .flex_col()
+                .items_end()
+                .gap(px(6.))
+                .child(
+                    div()
+                        .max_w(px(320.))
+                        .truncate()
+                        .text_size(px(12.))
+                        .text_color(colors.text_muted)
+                        .child(shown),
+                )
+                .child(div().flex().gap(px(8.)).child(choose).child(reset)),
+        )
     }
 
     fn render_recents(

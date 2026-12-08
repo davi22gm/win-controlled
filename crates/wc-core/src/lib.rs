@@ -15,6 +15,7 @@ pub mod pointer;
 pub mod preferences;
 pub mod profile;
 pub mod recent;
+pub mod screenshot;
 pub mod tray;
 pub mod windows;
 

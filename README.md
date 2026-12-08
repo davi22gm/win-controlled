@@ -69,7 +69,10 @@ cargo run -p wc-app --example make_icon
   vibração, que pode ser desligado por controle na tela Controles. Atalhos primário e secundário (teclado ou controle) em
   Configurações › Atalhos; por padrão Guide, Guide + LT e Guide + RT. Enquanto o
   HUB ou o teclado estão abertos, o teclado físico fica retido (Esc fecha).
-- As opções do HUB são teclado, cursor, Configurações (abre o app) e fechar.
+- As opções do HUB são teclado, cursor, capturar tela, Configurações (abre o
+  app) e fechar.
+- A captura esconde o HUB, salva um PNG do monitor em `Imagens\Win-Controlled`
+  (pasta editável em Configurações › Hub) e aparece na tela Prints de Tela.
 - O HUB mostra as janelas abertas numa grade, como o Alt+Tab, com miniaturas; A
   ou um clique leva à janela; X abre as opções (abrir, fechar ou finalizar a
   tarefa, com confirmação). O máximo de colunas (padrão 3) fica em
