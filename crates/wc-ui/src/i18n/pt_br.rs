@@ -109,7 +109,7 @@ pub const STRINGS: Strings = Strings {
     hub_window_close: "Fechar",
     hub_window_kill: "Finalizar Tarefa",
     hub_window_confirm: "Confirmar: o não salvo se perde",
-    hub_menu_hint: "A escolhe · B fecha este popup",
+    hub_menu_choose: "Escolher",
     recents_title: "Sugestões Recentes",
     recents_body: "Palavras e combinações usadas no teclado virtual, salvas neste computador sem criptografia, inclusive senhas. Desligar apaga tudo.",
     recents_clear: "Limpar",

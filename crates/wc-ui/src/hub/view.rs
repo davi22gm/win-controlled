@@ -22,6 +22,52 @@ use crate::{
 const UNIT: f32 = 56.;
 const GAP: f32 = 6.;
 
+/// Um botão do controle desenhado: redondo, alongando para nomes maiores.
+fn pad_button(name: &'static str, on: bool, colors: Palette) -> Div {
+    div()
+        .h(px(22.))
+        .min_w(px(22.))
+        .px(px(if name.len() > 1 { 7. } else { 0. }))
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded_full()
+        .border_1()
+        .border_color(colors.text_muted.opacity(0.6))
+        .bg(colors.selected)
+        .text_size(px(11.))
+        .font_weight(gpui::FontWeight::BOLD)
+        .text_color(colors.text)
+        .when(on, |button| {
+            button
+                .bg(colors.accent)
+                .border_color(colors.accent)
+                .text_color(colors.on_accent)
+        })
+        .child(name)
+}
+
+/// Os botões e o que eles fazem. Apertados, os botões acendem.
+pub(super) fn hint(
+    buttons: &[&'static str],
+    action: &'static str,
+    on: bool,
+    colors: Palette,
+) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .gap(px(4.))
+        .children(buttons.iter().map(|&name| pad_button(name, on, colors)))
+        .child(
+            div()
+                .pl(px(2.))
+                .text_color(if on { colors.text } else { colors.text_muted })
+                .child(action),
+        )
+}
+
 pub struct HubView {
     pub(super) hub: Entity<Hub>,
     _hub: Subscription,
@@ -185,49 +231,21 @@ impl HubView {
             });
             div().flex().justify_center().gap(px(GAP)).children(keys)
         });
-        let hints = [
-            ("A", strings.hub_hint_press, [PadButton::A, PadButton::A]),
-            ("B", strings.hub_hint_close, [PadButton::B, PadButton::B]),
-            ("X", strings.hub_hint_erase, [PadButton::X, PadButton::X]),
-            ("Y", strings.hub_hint_shift, [PadButton::Y, PadButton::Y]),
-            ("Start", "Enter", [PadButton::Start, PadButton::Start]),
+        let held = |button| pad.holds(button);
+        let hints: [(&[&'static str], &'static str, bool); 7] = [
+            (&["A"], strings.hub_hint_press, held(PadButton::A)),
+            (&["B"], strings.hub_hint_close, held(PadButton::B)),
+            (&["X"], strings.hub_hint_erase, held(PadButton::X)),
+            (&["Y"], strings.hub_hint_shift, held(PadButton::Y)),
+            (&["Start"], "Enter", held(PadButton::Start)),
             (
-                "LB / RB",
+                &["LB", "RB"],
                 strings.hub_hint_caret,
-                [PadButton::LB, PadButton::RB],
+                held(PadButton::LB) || held(PadButton::RB),
             ),
-            (
-                "LT",
-                strings.hub_hint_combine,
-                [PadButton::LT, PadButton::LT],
-            ),
-        ]
-        .map(|(name, action, buttons)| {
-            let on = buttons.iter().any(|&button| pad.holds(button));
-            div()
-                .flex()
-                .items_center()
-                .gap(px(6.))
-                .px(px(6.))
-                .py(px(2.))
-                .rounded(px(8.))
-                .when(on, |hint| {
-                    hint.bg(colors.accent).text_color(colors.on_accent)
-                })
-                .child(
-                    div()
-                        .px(px(8.))
-                        .rounded(px(6.))
-                        .border_1()
-                        .border_color(if on { colors.on_accent } else { colors.border })
-                        .child(name),
-                )
-                .child(
-                    div()
-                        .when(!on, |label| label.text_color(colors.text_muted))
-                        .child(action),
-                )
-        });
+            (&["LT"], strings.hub_hint_combine, held(PadButton::LT)),
+        ];
+        let hints = hints.map(|(buttons, action, on)| hint(buttons, action, on, colors));
         // O fim do que vem antes do cursor e o começo do que vem depois.
         let before = keyboard.typed.before();
         let skip = before.chars().count().saturating_sub(60);
@@ -409,25 +427,6 @@ impl Render for HubView {
         let windows = open.then(|| self.grid(&hub.grid, tile, strings, colors));
         // As dicas da grade acendem com os botões.
         let tips = (open && !hub.grid.windows.is_empty()).then(|| {
-            let tip = |name: &'static str, action: &'static str, on: bool| {
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(6.))
-                    .px(px(6.))
-                    .py(px(2.))
-                    .rounded(px(8.))
-                    .when(on, |tip| tip.bg(colors.accent).text_color(colors.on_accent))
-                    .child(
-                        div()
-                            .px(px(8.))
-                            .rounded(px(6.))
-                            .border_1()
-                            .border_color(if on { colors.on_accent } else { colors.border })
-                            .child(name),
-                    )
-                    .child(action)
-            };
             let focused = tile.is_some() && hub.menu.is_none();
             div()
                 .flex()
@@ -435,15 +434,17 @@ impl Render for HubView {
                 .gap(px(12.))
                 .px(px(MARGIN))
                 .text_size(px(12.))
-                .child(tip(
-                    "A",
+                .child(hint(
+                    &["A"],
                     strings.hub_tip_open,
                     focused && pad.holds(PadButton::A),
+                    colors,
                 ))
-                .child(tip(
-                    "X",
+                .child(hint(
+                    &["X"],
                     strings.hub_tip_more,
                     focused && pad.holds(PadButton::X),
+                    colors,
                 ))
         });
         let popup = hub

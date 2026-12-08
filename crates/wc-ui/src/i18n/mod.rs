@@ -180,7 +180,7 @@ pub struct Strings {
     pub hub_window_close: &'static str,
     pub hub_window_kill: &'static str,
     pub hub_window_confirm: &'static str,
-    pub hub_menu_hint: &'static str,
+    pub hub_menu_choose: &'static str,
     pub recents_title: &'static str,
     pub recents_body: &'static str,
     pub recents_clear: &'static str,

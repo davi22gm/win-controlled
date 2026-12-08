@@ -109,7 +109,7 @@ pub const STRINGS: Strings = Strings {
     hub_window_close: "Close",
     hub_window_kill: "End task",
     hub_window_confirm: "Confirm: unsaved work is lost",
-    hub_menu_hint: "A chooses · B closes this popup",
+    hub_menu_choose: "Choose",
     recents_title: "Recent suggestions",
     recents_body: "Words and combos used on the virtual keyboard, saved on this computer without encryption, passwords included. Turning it off erases them.",
     recents_clear: "Clear",

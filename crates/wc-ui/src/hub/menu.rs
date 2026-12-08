@@ -5,7 +5,10 @@ use gpui::{
     StatefulInteractiveElement as _, Styled as _, div, prelude::FluentBuilder as _, px,
 };
 
-use super::{Direction, Hub, view::HubView};
+use super::{
+    Direction, Hub,
+    view::{HubView, hint},
+};
 use crate::{i18n::Strings, theme::Palette};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -182,9 +185,11 @@ impl HubView {
             .child(
                 div()
                     .pt(px(4.))
+                    .flex()
+                    .gap(px(14.))
                     .text_size(px(12.))
-                    .text_color(colors.text_muted)
-                    .child(strings.hub_menu_hint),
+                    .child(hint(&["A"], strings.hub_menu_choose, false, colors))
+                    .child(hint(&["B"], strings.hub_hint_close, false, colors)),
             );
         div()
             .absolute()
