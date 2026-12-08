@@ -11,6 +11,7 @@ pub mod hub;
 pub mod input;
 pub mod keyboard;
 pub mod log;
+pub mod mixer;
 pub mod pointer;
 pub mod preferences;
 pub mod profile;

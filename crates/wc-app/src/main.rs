@@ -1,6 +1,7 @@
 // Em release o app não abre uma janela de console.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod audio;
 mod autostart;
 mod controllers;
 mod cursor;
@@ -81,6 +82,7 @@ fn main() -> ExitCode {
         hub_inputs,
         windows: Arc::new(windows_list::WindowsList),
         screen: Arc::new(screenshot::WindowsScreen),
+        audio: Arc::new(audio::WindowsMixer::default()),
         controllers: Arc::new(WindowsControllers),
         controller_changes,
         autostarted: std::env::args().any(|argument| argument == AUTOSTART_FLAG),

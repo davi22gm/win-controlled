@@ -430,6 +430,10 @@ pub trait HubSystem {
     fn game_bar_on_controller(&self) -> bool;
     /// Liga ou desliga essa opção do Windows.
     fn set_game_bar_button(&self, on: bool) -> io::Result<()>;
+    /// Quanto precisa ser lido. Com `everything` (HUB, cursor ou gravação de
+    /// atalho), tudo; sem ele, só as teclas `keys` e os botões, para pesar o
+    /// mínimo enquanto o usuário joga.
+    fn listen(&self, everything: bool, keys: &[u16]);
     /// Impede que as teclas do teclado físico cheguem aos programas.
     fn block_keyboard(&self, block: bool);
     /// Digita um caractere no programa em primeiro plano.

@@ -79,6 +79,9 @@ impl Shell {
 
         // O usuário pode ter mudado a inicialização pelo Gerenciador de Tarefas.
         let activation = cx.observe_window_activation(window, |this, window, cx| {
+            let focused = window.is_window_active();
+            this.controls_page
+                .update(cx, |page, cx| page.set_focused(focused, cx));
             if window.is_window_active() && this.page == Page::Screenshots {
                 this.screenshots_page
                     .update(cx, |page, cx| page.refresh(cx));

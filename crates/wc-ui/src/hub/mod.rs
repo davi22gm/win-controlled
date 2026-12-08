@@ -3,6 +3,7 @@
 
 mod grid;
 mod menu;
+mod mixer;
 mod view;
 
 use std::{
@@ -20,6 +21,7 @@ use gpui::{
 use wc_core::{
     hub::{Binding, Chord, HubAction, HubInput, HubSystem, PadButton, PadState, Screen},
     keyboard::{Key, Keyboard, Output, position},
+    mixer::AudioMixer,
     recent::worth_keeping,
     screenshot::ScreenCapture,
     windows::{Reached, Step, Windows, columns, step},
@@ -77,6 +79,12 @@ pub struct Hub {
     system: Rc<dyn HubSystem>,
     windows: Arc<dyn Windows>,
     screen: Arc<dyn ScreenCapture>,
+    audio: Arc<dyn AudioMixer>,
+    mixer: mixer::Mixer,
+    /// O canal marcado no mixer.
+    level: Option<usize>,
+    /// A escolheu o canal: os lados mudam o volume dele.
+    editing: bool,
     /// Escondido enquanto a tela é capturada.
     capturing: bool,
     /// O resultado do último print (se deu certo) e a tarefa que o apaga.
@@ -98,7 +106,8 @@ pub struct Hub {
     recording: Option<(HubAction, bool)>,
     open: bool,
     keyboard: Option<Keyboard>,
-    /// A opção do alto marcada. Sem ela nem `tile`, a navegação é no teclado.
+    /// A opção do alto marcada. Sem ela, `tile` nem `level`, a navegação é no
+    /// teclado.
     option: Option<usize>,
     cursor: bool,
     /// Os botões do mouse que o controle mantém apertados: esquerdo e direito.
@@ -119,6 +128,7 @@ impl Hub {
         system: Rc<dyn HubSystem>,
         windows: Arc<dyn Windows>,
         screen: Arc<dyn ScreenCapture>,
+        audio: Arc<dyn AudioMixer>,
         events: Receiver<HubInput>,
         cx: &mut App,
     ) {
@@ -134,11 +144,18 @@ impl Hub {
                 }
             });
             // Tema e idioma mudam o que as janelas desenham.
-            let settings = cx.observe_global::<Settings>(|_, cx| cx.notify());
+            let settings = cx.observe_global::<Settings>(|this: &mut Hub, cx| {
+                this.sync_listening(cx);
+                cx.notify();
+            });
             Self {
                 system,
                 windows,
                 screen,
+                audio,
+                mixer: mixer::Mixer::default(),
+                level: None,
+                editing: false,
                 capturing: false,
                 notice: None,
                 grid: grid::Grid::default(),
@@ -164,6 +181,7 @@ impl Hub {
                 _settings: settings,
             }
         });
+        hub.update(cx, |hub, cx| hub.sync_listening(cx));
         cx.set_global(GlobalHub(hub));
     }
 
@@ -186,11 +204,31 @@ impl Hub {
         self.pad_chord = Chord::default();
         self.key_chord = Chord::default();
         self.sync_block();
+        self.sync_listening(cx);
         cx.notify();
     }
 
     fn showing(&self) -> bool {
         self.open || self.keyboard.is_some()
+    }
+
+    /// Diz ao sistema o quanto ler: tudo com algo na tela, senão só os atalhos.
+    fn sync_listening(&mut self, cx: &App) {
+        let everything = self.showing() || self.cursor || self.recording.is_some();
+        let shortcuts = &Settings::preferences(cx).shortcuts;
+        let keys: Vec<u16> = HubAction::ALL
+            .into_iter()
+            .flat_map(|action| {
+                let slots = shortcuts.slots(action);
+                slots.primary.keys.iter().chain(&slots.secondary.keys)
+            })
+            .copied()
+            .collect();
+        // Soltar uma tecla pode não chegar mais: o conjunto recomeça do zero.
+        if !everything {
+            self.key_chord = Chord::default();
+        }
+        self.system.listen(everything, &keys);
     }
 
     fn sync_block(&self) {
@@ -313,9 +351,12 @@ impl Hub {
             self.option = self.keyboard.is_none().then_some(0);
             self.tile = None;
             let screen = self.system.screen();
-            let width = screen.width as f32 / screen.scale;
+            // O mixer ocupa a direita.
+            let width = screen.width as f32 / screen.scale - mixer::WIDTH;
             self.grid.columns = columns(width, Settings::preferences(cx).hub_columns);
             self.watch_windows(cx);
+            self.watch_audio(cx);
+            self.level = None;
             self.refresh(cx);
         }
     }
@@ -339,7 +380,8 @@ impl Hub {
             self.keyboard = Some(Keyboard::new());
             self.option = None;
             self.tile = None;
-        } else if self.open && self.tile.is_none() {
+            self.level = None;
+        } else if self.open && self.tile.is_none() && self.level.is_none() {
             self.option = Some(0);
         }
         self.refresh(cx);
@@ -356,6 +398,8 @@ impl Hub {
         self.open = false;
         self.tile = None;
         self.grid.clear(cx);
+        self.mixer.clear(cx);
+        self.level = None;
         self.menu = None;
         self.keep_last_word(cx);
         self.chip = None;
@@ -383,6 +427,7 @@ impl Hub {
             let forward = button == PadButton::RB;
             self.tile = None;
             self.chip = None;
+            self.level = None;
             self.option = Some(shoulder(self.option, forward));
             cx.notify();
             return;
@@ -400,6 +445,11 @@ impl Hub {
             PadButton::A => match (self.option, self.tile) {
                 (Some(option), _) => self.choose(option, cx),
                 (None, Some(tile)) => self.switch_to(tile, cx),
+                // No mixer, A escolhe o canal para ajustar, e de novo o solta.
+                (None, None) if self.level.is_some() => {
+                    self.editing = !self.editing;
+                    cx.notify();
+                }
                 (None, None) if self.chip.is_some() => {
                     if let Some(chip) = self.chip {
                         self.use_recent(chip, cx);
@@ -415,7 +465,17 @@ impl Hub {
                 }
             },
             PadButton::B => {
-                if self.keyboard.is_some() {
+                // Ajustando, B só solta o canal: o volume fica como está. Sem
+                // ajustar, volta do mixer para as ações.
+                if self.level.is_some() {
+                    if self.editing {
+                        self.editing = false;
+                    } else {
+                        self.level = None;
+                        self.option = Some(OPTIONS - 1);
+                    }
+                    cx.notify();
+                } else if self.keyboard.is_some() {
                     self.toggle_keyboard(cx);
                 } else {
                     self.close(cx);
@@ -483,6 +543,11 @@ impl Hub {
 
     fn repeat(&mut self, held: Held, cx: &mut Context<Self>) {
         match held {
+            Held::Move(direction @ (Direction::Left | Direction::Right))
+                if self.level.is_some() && self.editing && self.menu.is_none() =>
+            {
+                self.nudge_volume(direction == Direction::Right, cx);
+            }
             Held::Move(direction) => self.navigate(direction, cx),
             Held::Erase => self.shortcut_key(0x08, cx),
             Held::CaretLeft => self.shortcut_key(0x25, cx),
@@ -537,15 +602,39 @@ impl Hub {
         }
         let count = self.grid.windows.len();
         let suggestions = suggestions(cx);
-        if let Some(option) = self.option {
+        let channels = self.mixer.channels.len();
+        if let Some(level) = self.level {
+            match direction {
+                // Ajustando, o foco não sai do canal.
+                _ if self.editing => {}
+                Direction::Left => {
+                    self.level = None;
+                    self.option = Some(OPTIONS - 1);
+                }
+                Direction::Up if level == 0 => {
+                    self.level = None;
+                    self.option = Some(0);
+                }
+                Direction::Up => self.level = Some(level - 1),
+                Direction::Down if level + 1 < channels => self.level = Some(level + 1),
+                Direction::Down if self.keyboard.is_some() => self.level = None,
+                Direction::Down | Direction::Right => {}
+            }
+        } else if let Some(option) = self.option {
             match direction {
                 // À esquerda da primeira opção estão as janelas.
                 Direction::Left if option == 0 && count > 0 => {
                     self.option = None;
                     self.tile = Some(0);
                 }
-                Direction::Left => self.option = Some((option + OPTIONS - 1) % OPTIONS),
-                Direction::Right => self.option = Some((option + 1) % OPTIONS),
+                Direction::Left => self.option = Some(option.saturating_sub(1)),
+                // À direita da última ação está o mixer.
+                Direction::Right if option + 1 == OPTIONS && channels > 0 => {
+                    self.option = None;
+                    self.level = Some(0);
+                    self.editing = false;
+                }
+                Direction::Right => self.option = Some((option + 1).min(OPTIONS - 1)),
                 Direction::Down if count > 0 => {
                     self.option = None;
                     self.tile = Some(0);
@@ -568,7 +657,7 @@ impl Hub {
                 }
                 Reached::Below if self.keyboard.is_some() => self.tile = None,
                 Reached::Below => {}
-                // À direita da última coluna estão as opções do HUB.
+                // À direita da última coluna estão as ações.
                 Reached::Beside => {
                     self.tile = None;
                     self.option = Some(0);
@@ -612,6 +701,9 @@ impl Hub {
                     }
                 }
             }
+        }
+        if let Some(level) = self.level {
+            self.mixer.scroll.scroll_to_item(level);
         }
         if let Some(chip) = self.chip {
             self.chips.scroll_to_item(chip);
@@ -704,6 +796,7 @@ impl Hub {
             self.option = None;
             self.tile = None;
             self.chip = None;
+            self.level = None;
             let output = keyboard.activate(key);
             self.flash((row, column), cx);
             self.output(output, cx);
@@ -736,6 +829,7 @@ impl Hub {
     /// Aplica o estado: retém ou solta o teclado e acerta as janelas.
     fn refresh(&mut self, cx: &mut Context<Self>) {
         self.sync_block();
+        self.sync_listening(cx);
         // Uma janela é desenhada ao abrir, e o desenho lê o HUB: elas só podem
         // ser abertas depois que esta alteração terminar.
         let hub = cx.entity();

@@ -77,6 +77,10 @@ cargo run -p wc-app --example make_icon
   hoje, ontem, semana e mês, e tem um visualizador com zoom pela roda, arrasto e
   setas laterais.
 - No HUB sem o teclado, LB e RB vão direto às ações do alto.
+- À direita do HUB, um mixer com o volume geral e o dos programas com som: das
+  ações do alto, vá para a direita além da última; cima e baixo escolhem, A
+  libera o ajuste pelos lados e B conclui. O `Print Screen` passa pelo HUB, para
+  capturá-lo com outros programas.
 - O HUB mostra as janelas abertas numa grade, como o Alt+Tab, com miniaturas; A
   ou um clique leva à janela; X abre as opções (abrir, fechar ou finalizar a
   tarefa, com confirmação). O máximo de colunas (padrão 3) fica em

@@ -61,6 +61,10 @@ do GPUI Kit, não da Zed Industries). Para atualizar, suba junto o `channel` em
   controle substitui a seta do Windows (`SetSystemCursor`, restaurada ao desligar,
   sair ou abrir o app) e anda numa thread própria (`wc-app/src/cursor.rs`). Um atalho é
   reconhecido ao soltar a primeira tecla (`wc-core/src/hub.rs`).
+- **Peso em segundo plano:** com o HUB fechado, os de Xbox são lidos só pelo
+  XInput, a 60 Hz, só os botões acordam a interface, o gancho de teclado repassa
+  apenas as teclas de atalhos e os controles só são procurados quando um
+  dispositivo muda. A tela Controles para de ler sem o foco.
 - **Silenciar:** `pnputil /disable-device` no aparelho inteiro, elevado só nessa
   hora. O Windows para de listá-lo, então o app o guarda em
   `silenced_controllers` e confirma o estado antes de mostrá-lo. Sem driver de

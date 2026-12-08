@@ -142,6 +142,10 @@ fn is_busy_error(error: &io::Error) -> bool {
         .is_some_and(|error| error.code() == ERROR_BUSY.to_hresult())
 }
 
+pub fn is_xbox(id: &str) -> bool {
+    xusb_path(id).is_some()
+}
+
 /// `None` se o dispositivo não é um controle de Xbox.
 pub fn open_xbox(id: &str) -> Option<io::Result<Box<dyn LiveInput>>> {
     let path = xusb_path(id)?;

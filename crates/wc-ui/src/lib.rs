@@ -30,6 +30,7 @@ use gpui::{
 use wc_core::{
     AppRequest, Autostart, Controllers, Preferences, Tray, WindowPlacement,
     hub::{HubInput, HubSystem},
+    mixer::AudioMixer,
     preferences::PreferencesWriter,
     screenshot::ScreenCapture,
     windows::Windows,
@@ -49,6 +50,8 @@ pub struct DesktopLink {
     pub windows: Arc<dyn Windows>,
     /// A captura de tela, para os prints.
     pub screen: Arc<dyn ScreenCapture>,
+    /// Os volumes, para o mixer do HUB.
+    pub audio: Arc<dyn AudioMixer>,
     /// Lê os controles ligados ao computador.
     pub controllers: Arc<dyn Controllers>,
     /// Avisa que um dispositivo entrou ou saiu.
@@ -83,6 +86,7 @@ pub fn run(
                 Rc::clone(&desktop.hub),
                 Arc::clone(&desktop.windows),
                 Arc::clone(&desktop.screen),
+                Arc::clone(&desktop.audio),
                 desktop.hub_inputs.clone(),
                 cx,
             );

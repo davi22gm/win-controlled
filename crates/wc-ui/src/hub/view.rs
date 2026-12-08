@@ -12,7 +12,7 @@ use wc_core::{
     windows::MARGIN,
 };
 
-use super::Hub;
+use super::{Hub, mixer};
 use crate::{
     assets::IconName, components::icon, i18n::Strings, settings::Settings, shell::FONT_FAMILY,
     theme::Palette,
@@ -433,6 +433,9 @@ impl Render for HubView {
                 .children(shoulder("RB", PadButton::RB))
         });
         let tile = hub.tile;
+        let level = hub.level;
+        let editing = hub.editing;
+        let mixer = open.then(|| self.mixer(&hub.mixer, level, editing, strings, colors));
         let chip = hub.chip;
         let preferences = Settings::preferences(cx);
         // A mesma largura das fileiras de teclas.
@@ -483,6 +486,45 @@ impl Render for HubView {
                     .child(text),
             )
         });
+        // Sempre as mesmas, com ou sem o foco no mixer, para nada se mexer; as
+        // que valem acendem com o botão.
+        let volume_tips = open.then(|| {
+            let marked = level.is_some() && hub.menu.is_none();
+            let sideways = pad.holds(PadButton::Left) || pad.holds(PadButton::Right);
+            div()
+                .w(px(mixer::WIDTH))
+                .flex_none()
+                .flex()
+                .gap(px(10.))
+                .pr(px(20.))
+                .text_size(px(12.))
+                .child(hint(
+                    &["A"],
+                    strings.hub_tip_adjust,
+                    marked && pad.holds(PadButton::A),
+                    colors,
+                ))
+                .child(hint(
+                    &["←", "→"],
+                    strings.hub_tip_volume,
+                    marked && editing && sideways,
+                    colors,
+                ))
+                .child(hint(
+                    &["B"],
+                    strings.hub_tip_done,
+                    marked && pad.holds(PadButton::B),
+                    colors,
+                ))
+        });
+        // As da grade à esquerda e as do mixer à direita, na mesma linha.
+        let tips = open.then(|| {
+            div()
+                .flex()
+                .flex_none()
+                .child(div().flex_1().min_w_0().children(tips))
+                .children(volume_tips)
+        });
         let popup = hub
             .menu
             .as_ref()
@@ -490,7 +532,7 @@ impl Render for HubView {
         let board = keyboard.map(|keyboard| {
             self.keyboard(
                 &keyboard,
-                option.is_none() && tile.is_none() && chip.is_none(),
+                option.is_none() && tile.is_none() && chip.is_none() && level.is_none(),
                 unit,
                 flashed,
                 &pad,
@@ -514,7 +556,15 @@ impl Render for HubView {
             // A grade ocupa o que sobra entre as opções e o teclado.
             .children(notice)
             .children(tips)
-            .child(div().flex_1().min_h_0().children(windows))
+            // As janelas à esquerda e o mixer à direita.
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .child(div().flex_1().min_w_0().h_full().children(windows))
+                    .children(mixer),
+            )
             .child(
                 div()
                     .flex_none()

@@ -144,6 +144,8 @@ pub struct ControlsPage {
     chosen: Option<String>,
     scroll: ScrollbarState,
     details_scroll: ScrollbarState,
+    /// A janela do app está em foco; fora dele os controles não são lidos.
+    focused: bool,
     /// Os controles abertos, pelo identificador.
     live: HashMap<String, Live>,
     /// O controle sendo silenciado ou reativado.
@@ -224,6 +226,7 @@ impl ControlsPage {
             chosen: None,
             scroll: ScrollbarState::default(),
             details_scroll: ScrollbarState::default(),
+            focused: true,
             live: HashMap::new(),
             changing: None,
             refused: None,
@@ -331,6 +334,17 @@ impl ControlsPage {
         })
     }
 
+    /// Um jogo em primeiro plano não pode custar leitura e desenho aqui atrás.
+    pub fn set_focused(&mut self, focused: bool, cx: &mut Context<Self>) {
+        if self.focused != focused {
+            self.focused = focused;
+            if !focused {
+                self.live.clear();
+            }
+            cx.notify();
+        }
+    }
+
     /// Fecha os controles quando a página ou a janela sai da tela.
     pub fn pause(&mut self) {
         self.live.clear();
@@ -417,7 +431,9 @@ impl Render for ControlsPage {
             .controllers
             .iter()
             .filter(|controller| {
-                !controller.silenced && self.changing.as_ref() != Some(&controller.id)
+                self.focused
+                    && !controller.silenced
+                    && self.changing.as_ref() != Some(&controller.id)
             })
             .map(|controller| controller.id.clone())
             .collect();
