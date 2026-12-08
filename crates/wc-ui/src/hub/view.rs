@@ -21,7 +21,7 @@ const UNIT: f32 = 56.;
 const GAP: f32 = 6.;
 
 pub struct HubView {
-    hub: Entity<Hub>,
+    pub(super) hub: Entity<Hub>,
     _hub: Subscription,
 }
 
@@ -335,10 +335,13 @@ impl Render for HubView {
                     colors,
                 ))
         });
+        let tile = hub.tile;
+        // Só o HUB mostra as janelas; o teclado sozinho não.
+        let windows = open.then(|| self.grid(&hub.grid, tile, strings, colors));
         let board = keyboard.map(|keyboard| {
             self.keyboard(
                 &keyboard,
-                option.is_none(),
+                option.is_none() && tile.is_none(),
                 unit,
                 flashed,
                 &pad,
@@ -351,14 +354,22 @@ impl Render for HubView {
             .size_full()
             .flex()
             .flex_col()
-            .justify_between()
-            .items_center()
+            .gap(px(18.))
             .text_color(colors.text)
             .text_size(px(14.))
             .font_family(FONT_FAMILY)
             // O HUB escurece o que está atrás; só o teclado não.
             .when(open, |root| root.bg(colors.background.opacity(0.82)))
-            .child(div().children(options))
-            .child(div().pb(px(18.)).children(board))
+            .child(div().flex_none().children(options))
+            // A grade ocupa o que sobra entre as opções e o teclado.
+            .child(div().flex_1().min_h_0().children(windows))
+            .child(
+                div()
+                    .flex_none()
+                    .flex()
+                    .justify_center()
+                    .pb(px(18.))
+                    .children(board),
+            )
     }
 }

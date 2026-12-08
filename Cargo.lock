@@ -5155,6 +5155,7 @@ dependencies = [
  "async-channel",
  "gpui-pre",
  "gpui-pre-platform",
+ "image",
  "raw-window-handle",
  "sys-locale",
  "toml 1.2.3+spec-1.1.0",

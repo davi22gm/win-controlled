@@ -8,6 +8,7 @@ use wc_core::{
     hub::{Binding, HubAction},
     preferences::PreferencesWriter,
     profile::ControllerProfiles,
+    windows::MAX_COLUMNS,
 };
 
 use crate::{
@@ -140,6 +141,12 @@ impl Settings {
 
     pub fn hide_game_bar_notice(cx: &mut App) {
         Self::update(cx, |preferences| preferences.hide_game_bar_notice = true);
+    }
+
+    pub fn set_hub_columns(columns: u8, cx: &mut App) {
+        Self::update(cx, |preferences| {
+            preferences.hub_columns = columns.clamp(1, MAX_COLUMNS);
+        });
     }
 
     pub fn set_close_behavior(behavior: CloseBehavior, cx: &mut App) {

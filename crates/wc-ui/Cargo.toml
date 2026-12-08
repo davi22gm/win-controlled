@@ -14,6 +14,7 @@ sys-locale.workspace = true
 async-channel.workspace = true
 raw-window-handle.workspace = true
 unicode-segmentation.workspace = true
+image.workspace = true
 
 [dev-dependencies]
 toml.workspace = true

@@ -1,10 +1,12 @@
 //! O HUB: decide o que está aberto, responde aos atalhos e aos botões, e move o
 //! cursor. As janelas só desenham o estado daqui.
 
+mod grid;
 mod view;
 
 use std::{
     rc::Rc,
+    sync::Arc,
     time::{Duration, Instant},
 };
 
@@ -17,6 +19,7 @@ use gpui::{
 use wc_core::{
     hub::{Binding, Chord, HubAction, HubInput, HubSystem, PadButton, PadState, Screen},
     keyboard::{Key, Keyboard, Output, position},
+    windows::{Reached, Step, Windows, columns, step},
 };
 
 use crate::{settings::Settings, shell::native_window};
@@ -60,6 +63,10 @@ impl Global for GlobalHub {}
 
 pub struct Hub {
     system: Rc<dyn HubSystem>,
+    windows: Arc<dyn Windows>,
+    grid: grid::Grid,
+    /// A janela marcada na grade.
+    tile: Option<usize>,
     pad: PadState,
     pad_chord: Chord<PadButton>,
     key_chord: Chord<u16>,
@@ -67,7 +74,7 @@ pub struct Hub {
     recording: Option<(HubAction, bool)>,
     open: bool,
     keyboard: Option<Keyboard>,
-    /// A opção do alto marcada; `None` quando a navegação está no teclado.
+    /// A opção do alto marcada. Sem ela nem `tile`, a navegação é no teclado.
     option: Option<usize>,
     cursor: bool,
     /// Os botões do mouse que o controle mantém apertados: esquerdo e direito.
@@ -84,7 +91,12 @@ pub struct Hub {
 }
 
 impl Hub {
-    pub fn init(system: Rc<dyn HubSystem>, events: Receiver<HubInput>, cx: &mut App) {
+    pub fn init(
+        system: Rc<dyn HubSystem>,
+        windows: Arc<dyn Windows>,
+        events: Receiver<HubInput>,
+        cx: &mut App,
+    ) {
         let hub = cx.new(|cx| {
             let events = cx.spawn(async move |this, cx| {
                 while let Ok(event) = events.recv().await {
@@ -100,6 +112,9 @@ impl Hub {
             let settings = cx.observe_global::<Settings>(|_, cx| cx.notify());
             Self {
                 system,
+                windows,
+                grid: grid::Grid::default(),
+                tile: None,
                 pad: PadState::default(),
                 pad_chord: Chord::default(),
                 key_chord: Chord::default(),
@@ -251,6 +266,11 @@ impl Hub {
         } else {
             self.open = true;
             self.option = self.keyboard.is_none().then_some(0);
+            self.tile = None;
+            let screen = self.system.screen();
+            let width = screen.width as f32 / screen.scale;
+            self.grid.columns = columns(width, Settings::preferences(cx).hub_columns);
+            self.watch_windows(cx);
             self.refresh(cx);
         }
     }
@@ -259,7 +279,8 @@ impl Hub {
         if self.keyboard.take().is_none() {
             self.keyboard = Some(Keyboard::new());
             self.option = None;
-        } else if self.open {
+            self.tile = None;
+        } else if self.open && self.tile.is_none() {
             self.option = Some(0);
         }
         self.refresh(cx);
@@ -274,6 +295,8 @@ impl Hub {
 
     fn close(&mut self, cx: &mut Context<Self>) {
         self.open = false;
+        self.tile = None;
+        self.grid.clear(cx);
         self.keyboard = None;
         self.repeating = None;
         self.refresh(cx);
@@ -290,9 +313,10 @@ impl Hub {
             return;
         }
         match button {
-            PadButton::A => match self.option {
-                Some(option) => self.choose(option, cx),
-                None => {
+            PadButton::A => match (self.option, self.tile) {
+                (Some(option), _) => self.choose(option, cx),
+                (None, Some(tile)) => self.switch_to(tile, cx),
+                (None, None) => {
                     if let Some(keyboard) = &mut self.keyboard {
                         let at = (keyboard.row, keyboard.column);
                         let output = keyboard.press();
@@ -412,28 +436,58 @@ impl Hub {
         self.system.rumble(Some(id), &[]);
     }
 
+    /// De cima para baixo: as opções, a grade de janelas e o teclado.
     fn navigate(&mut self, direction: Direction) {
-        match (self.option, &mut self.keyboard) {
-            (Some(option), keyboard) => match direction {
+        let count = self.grid.windows.len();
+        if let Some(option) = self.option {
+            match direction {
                 Direction::Left => self.option = Some((option + OPTIONS - 1) % OPTIONS),
                 Direction::Right => self.option = Some((option + 1) % OPTIONS),
-                Direction::Down if keyboard.is_some() => self.option = None,
+                Direction::Down if count > 0 => {
+                    self.option = None;
+                    self.tile = Some(0);
+                }
+                Direction::Down if self.keyboard.is_some() => self.option = None,
                 _ => {}
-            },
-            (None, Some(keyboard)) => match direction {
+            }
+        } else if let Some(tile) = self.tile {
+            let toward = match direction {
+                Direction::Up => Step::Up,
+                Direction::Down => Step::Down,
+                Direction::Left => Step::Left,
+                Direction::Right => Step::Right,
+            };
+            match step(tile, count, self.grid.columns, toward) {
+                Reached::Tile(next) => self.tile = Some(next),
+                Reached::Above => {
+                    self.tile = None;
+                    self.option = Some(0);
+                }
+                Reached::Below if self.keyboard.is_some() => self.tile = None,
+                Reached::Below => {}
+            }
+        } else if let Some(keyboard) = &mut self.keyboard {
+            match direction {
                 Direction::Left => keyboard.sideways(-1),
                 Direction::Right => keyboard.sideways(1),
                 Direction::Down => {
                     keyboard.vertical(true);
                 }
-                // Acima da primeira linha estão as opções do HUB.
                 Direction::Up => {
+                    // Acima da primeira linha vem a grade ou as opções.
                     if !keyboard.vertical(false) && self.open {
-                        self.option = Some(0);
+                        match count.checked_sub(1) {
+                            Some(last) => self.tile = Some(last),
+                            None => self.option = Some(0),
+                        }
                     }
                 }
-            },
-            (None, None) => {}
+            }
+        }
+        if let Some(tile) = self.tile {
+            self.grid
+                .scroll
+                .scroll_to_item(tile / self.grid.columns.max(1));
         }
     }
 
@@ -451,6 +505,7 @@ impl Hub {
         if let Some(keyboard) = &mut self.keyboard {
             (keyboard.row, keyboard.column) = (row, column);
             self.option = None;
+            self.tile = None;
             let output = keyboard.activate(key);
             self.flash((row, column), cx);
             self.output(output, cx);

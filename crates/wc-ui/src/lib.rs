@@ -31,6 +31,7 @@ use wc_core::{
     AppRequest, Autostart, Controllers, Preferences, Tray, WindowPlacement,
     hub::{HubInput, HubSystem},
     preferences::PreferencesWriter,
+    windows::Windows,
 };
 
 use crate::{assets::Assets, settings::Settings, shell::Shell};
@@ -43,6 +44,8 @@ pub struct DesktopLink {
     pub hub: Rc<dyn HubSystem>,
     /// Os controles e o teclado, para os atalhos do HUB.
     pub hub_inputs: Receiver<HubInput>,
+    /// As janelas abertas, para a grade do HUB.
+    pub windows: Arc<dyn Windows>,
     /// Lê os controles ligados ao computador.
     pub controllers: Arc<dyn Controllers>,
     /// Avisa que um dispositivo entrou ou saiu.
@@ -73,7 +76,12 @@ pub fn run(
         .run(move |cx: &mut App| {
             Settings::init(preferences, writer, cx);
             actions::bind_keys(cx);
-            hub::Hub::init(Rc::clone(&desktop.hub), desktop.hub_inputs.clone(), cx);
+            hub::Hub::init(
+                Rc::clone(&desktop.hub),
+                Arc::clone(&desktop.windows),
+                desktop.hub_inputs.clone(),
+                cx,
+            );
 
             if let Err(error) = open_main_window(desktop, autostart, minimized, cx) {
                 wc_core::log!("não foi possível abrir a janela: {error}");

@@ -97,6 +97,8 @@ pub struct Preferences {
     pub muted_vibration: Vec<String>,
     /// O usuário desconsiderou o aviso da Game Bar.
     pub hide_game_bar_notice: bool,
+    /// O máximo de colunas da grade de janelas no HUB.
+    pub hub_columns: u8,
     /// Os atalhos do HUB.
     pub shortcuts: Shortcuts,
     /// A última posição da janela; `None` até ela ser aberta pela primeira vez.
@@ -118,6 +120,7 @@ impl Default for Preferences {
             controller_profiles: Vec::new(),
             muted_vibration: Vec::new(),
             hide_game_bar_notice: false,
+            hub_columns: crate::windows::DEFAULT_COLUMNS,
             shortcuts: Shortcuts::default(),
             window: None,
         }

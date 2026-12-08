@@ -9,6 +9,7 @@ use gpui::{
 use wc_core::{
     Autostart, CloseBehavior, NavigationStyle, Preferences, backup,
     hub::{Binding, HubAction},
+    windows::MAX_COLUMNS,
 };
 
 use super::{
@@ -40,15 +41,17 @@ enum Section {
     #[default]
     General,
     Shortcuts,
+    Hub,
 }
 
 impl Section {
-    const ALL: [Self; 2] = [Self::General, Self::Shortcuts];
+    const ALL: [Self; 3] = [Self::General, Self::Shortcuts, Self::Hub];
 
     const fn id(self) -> &'static str {
         match self {
             Self::General => "settings-general",
             Self::Shortcuts => "settings-shortcuts",
+            Self::Hub => "settings-hub",
         }
     }
 
@@ -56,6 +59,7 @@ impl Section {
         match self {
             Self::General => IconName::Settings,
             Self::Shortcuts => IconName::Keyboard,
+            Self::Hub => IconName::Controller,
         }
     }
 
@@ -63,6 +67,7 @@ impl Section {
         match self {
             Self::General => strings.settings_general,
             Self::Shortcuts => strings.nav_shortcuts,
+            Self::Hub => strings.settings_hub,
         }
     }
 
@@ -100,6 +105,7 @@ impl Section {
                 strings.game_bar_title,
                 strings.game_bar_body,
             ],
+            Self::Hub => vec![strings.hub_columns_title, strings.hub_columns_body],
         }
     }
 }
@@ -443,6 +449,66 @@ impl SettingsPage {
 
     /// Cada ação do HUB com a tecla primária e a secundária. Clicar numa delas
     /// espera o próximo conjunto de teclas ou botões.
+    fn render_hub(
+        &self,
+        strings: &'static Strings,
+        colors: Palette,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let columns = Settings::preferences(cx).hub_columns.clamp(1, MAX_COLUMNS);
+        let change = |id: &'static str, label: &'static str, enabled, next: u8| {
+            move |cx: &mut Context<Self>| {
+                button(
+                    id,
+                    label,
+                    ButtonStyle::Secondary,
+                    enabled,
+                    colors,
+                    cx.listener(move |_, _, _, cx| {
+                        Settings::set_hub_columns(next, cx);
+                        cx.notify();
+                    }),
+                )
+                .into_any_element()
+            }
+        };
+        let less = change(
+            "hub-columns-less",
+            "−",
+            columns > 1,
+            columns.saturating_sub(1),
+        )(cx);
+        let more = change("hub-columns-more", "+", columns < MAX_COLUMNS, columns + 1)(cx);
+        let control = div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(10.))
+            .child(less)
+            .child(
+                div()
+                    .w(px(24.))
+                    .flex()
+                    .justify_center()
+                    .child(columns.to_string()),
+            )
+            .child(more);
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(10.))
+            .pr(px(10.))
+            .child(setting_row(
+                strings.hub_columns_title,
+                strings.hub_columns_body,
+                None,
+                &self.query(cx),
+                &[],
+                colors,
+                control,
+            ))
+    }
+
     fn set_game_bar(&mut self, on: bool, cx: &mut Context<Self>) {
         let Some(hub) = Hub::global(cx) else {
             return;
@@ -887,6 +953,7 @@ impl Render for SettingsPage {
             let body = match section {
                 Section::General => self.render_general(strings, colors, window, cx),
                 Section::Shortcuts => self.render_shortcuts(strings, colors, cx),
+                Section::Hub => self.render_hub(strings, colors, cx),
             };
             div()
                 .size_full()

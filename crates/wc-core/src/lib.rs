@@ -15,6 +15,7 @@ pub mod pointer;
 pub mod preferences;
 pub mod profile;
 pub mod tray;
+pub mod windows;
 
 pub use autostart::Autostart;
 pub use controller::{Connection, Controller, Controllers};

@@ -33,10 +33,12 @@ windows = { version = "0.62", features = [
     "Win32_Devices_HumanInterfaceDevice",
     "Win32_Devices_Properties",
     "Win32_Foundation",
+    "Win32_Graphics_Dwm",
     "Win32_Graphics_Gdi",
     "Win32_Media",
     "Win32_Security",
     "Win32_Storage_FileSystem",
+    "Win32_Storage_Xps",
     "Win32_System_Com",
     "Win32_System_Console",
     "Win32_System_IO",
@@ -54,6 +56,9 @@ windows-registry = "0.6"
 # Ícone do executável e sua geração (já usados pelo GPUI).
 embed-resource = "3"
 resvg = { version = "0.46", default-features = false }
+
+# Miniaturas das janelas (já usado pelo GPUI).
+image = { version = "0.25", default-features = false }
 
 # Persistência
 serde = { version = "1", features = ["derive"] }

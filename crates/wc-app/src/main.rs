@@ -9,6 +9,7 @@ mod hub;
 mod input;
 mod instance;
 mod tray;
+mod windows_list;
 
 use std::{process::ExitCode, rc::Rc, sync::Arc};
 
@@ -77,6 +78,7 @@ fn main() -> ExitCode {
     let desktop = DesktopLink {
         hub: Rc::new(hub::WindowsHub::new()),
         hub_inputs,
+        windows: Arc::new(windows_list::WindowsList),
         controllers: Arc::new(WindowsControllers),
         controller_changes,
         autostarted: std::env::args().any(|argument| argument == AUTOSTART_FLAG),

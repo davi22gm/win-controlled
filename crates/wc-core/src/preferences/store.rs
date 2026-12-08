@@ -309,6 +309,7 @@ mod tests {
             last_page: PagePreference::Settings,
             muted_vibration: vec!["pad".into()],
             hide_game_bar_notice: true,
+            hub_columns: 2,
             shortcuts: {
                 let mut shortcuts = crate::hub::Shortcuts::default();
                 shortcuts.hub.primary = Default::default();
