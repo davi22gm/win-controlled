@@ -3,7 +3,10 @@
 use gpui::{App, BorrowAppContext as _, Global, WindowAppearance};
 use wc_core::{
     CloseBehavior, Controller, LanguagePreference, NavigationStyle, PagePreference, Preferences,
-    ThemePreference, WindowPlacement, backup::merge_settings, preferences::PreferencesWriter,
+    ThemePreference, WindowPlacement,
+    backup::merge_settings,
+    hub::{Binding, HubAction},
+    preferences::PreferencesWriter,
     profile::ControllerProfiles,
 };
 
@@ -117,6 +120,26 @@ impl Settings {
         Self::update(cx, |preferences| {
             *preferences = merge_settings(preferences, imported);
         });
+    }
+
+    pub fn set_shortcut(action: HubAction, secondary: bool, binding: Binding, cx: &mut App) {
+        Self::update(cx, |preferences| {
+            preferences.shortcuts.set(action, secondary, binding);
+        });
+    }
+
+    pub fn set_vibration(id: &str, on: bool, cx: &mut App) {
+        Self::update(cx, |preferences| {
+            let muted = &mut preferences.muted_vibration;
+            muted.retain(|other| other != id);
+            if !on {
+                muted.push(id.to_string());
+            }
+        });
+    }
+
+    pub fn hide_game_bar_notice(cx: &mut App) {
+        Self::update(cx, |preferences| preferences.hide_game_bar_notice = true);
     }
 
     pub fn set_close_behavior(behavior: CloseBehavior, cx: &mut App) {

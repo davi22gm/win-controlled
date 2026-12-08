@@ -6,7 +6,13 @@
 
 #![allow(unsafe_code)] // Só há APIs do Win32 para isso.
 
-use std::{ffi::c_void, io, thread};
+use std::{
+    ffi::c_void,
+    io,
+    sync::{Mutex, PoisonError},
+    thread,
+    time::Duration,
+};
 
 use async_channel::Sender;
 use wc_core::{Controller, Controllers, controller::connection, input::LiveInput};
@@ -64,6 +70,18 @@ const COMPUTER: GUID = GUID::from_u128(0x00000000_0000_0000_ffff_ffffffffffff);
 
 pub struct WindowsControllers;
 
+/// Os controles sendo silenciados: quem os mantém abertos deve soltá-los.
+static BUSY: Mutex<Vec<String>> = Mutex::new(Vec::new());
+/// Tempo para o leitor em segundo plano perceber.
+const RELEASE: Duration = Duration::from_millis(100);
+
+pub fn is_busy(id: &str) -> bool {
+    BUSY.lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .iter()
+        .any(|busy| busy == id)
+}
+
 impl Controllers for WindowsControllers {
     fn list(&self) -> io::Result<Vec<Controller>> {
         let mut controllers: Vec<Controller> = Vec::new();
@@ -103,10 +121,18 @@ impl Controllers for WindowsControllers {
     fn set_silenced(&self, id: &str, silenced: bool) -> io::Result<()> {
         let arguments = pnputil_arguments(id, silenced)
             .ok_or_else(|| io::Error::other("identificador de dispositivo inválido"))?;
+        BUSY.lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(id.to_string());
+        thread::sleep(RELEASE);
         // O shell exige COM na thread; uma própria não mexe na de quem chamou.
         let code = thread::spawn(move || run_elevated(&arguments))
             .join()
-            .map_err(|_| io::Error::other("a thread do pnputil terminou com erro"))??;
+            .map_err(|_| io::Error::other("a thread do pnputil terminou com erro"));
+        BUSY.lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .retain(|busy| busy != id);
+        let code = code??;
         // Vale o que o Windows diz: um dispositivo em uso pode só mudar ao
         // reiniciar o computador.
         if self.is_silenced(id) == Some(silenced) {

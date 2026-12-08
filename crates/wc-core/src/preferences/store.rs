@@ -307,6 +307,14 @@ mod tests {
             close_behavior: CloseBehavior::Quit,
             start_minimized: true,
             last_page: PagePreference::Settings,
+            muted_vibration: vec!["pad".into()],
+            hide_game_bar_notice: true,
+            shortcuts: {
+                let mut shortcuts = crate::hub::Shortcuts::default();
+                shortcuts.hub.primary = Default::default();
+                shortcuts.hub.secondary.keys = vec![0x11, 0x4b];
+                shortcuts
+            },
             controller_profiles: vec![{
                 let mut all = crate::profile::ControllerProfiles::new("pad".into());
                 all.create("Perfil");

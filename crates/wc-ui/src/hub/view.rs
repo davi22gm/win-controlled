@@ -1,0 +1,364 @@
+//! O desenho do HUB, do teclado virtual e do cursor.
+
+use gpui::{
+    Context, Div, Entity, InteractiveElement as _, IntoElement, ParentElement as _, Render,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Window, div,
+    prelude::FluentBuilder as _, px,
+};
+use wc_core::{
+    hub::{PadButton, PadState, key_name},
+    keyboard::{Key, Keyboard, ROWS},
+};
+
+use super::Hub;
+use crate::{
+    assets::IconName, components::icon, i18n::Strings, settings::Settings, shell::FONT_FAMILY,
+    theme::Palette,
+};
+
+/// A largura de uma tecla comum e o espaço entre elas.
+const UNIT: f32 = 56.;
+const GAP: f32 = 6.;
+
+pub struct HubView {
+    hub: Entity<Hub>,
+    _hub: Subscription,
+}
+
+impl HubView {
+    pub fn new(hub: Entity<Hub>, cx: &mut Context<Self>) -> Self {
+        let subscription = cx.observe(&hub, |_, _, cx| cx.notify());
+        Self {
+            hub,
+            _hub: subscription,
+        }
+    }
+
+    fn option(
+        &self,
+        index: usize,
+        name: IconName,
+        label: &'static str,
+        marked: bool,
+        active: bool,
+        colors: Palette,
+    ) -> impl IntoElement + use<> {
+        let hub = self.hub.clone();
+        let (background, foreground) = if active {
+            (colors.accent, colors.on_accent)
+        } else {
+            (colors.raised, colors.text)
+        };
+        div()
+            .id(("hub-option", index))
+            .relative()
+            .w(px(190.))
+            .h(px(96.))
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .gap(px(10.))
+            .rounded(px(16.))
+            .border_3()
+            .border_color(if marked {
+                // Sobre o preenchimento, o destaque precisa de outra cor.
+                if active { colors.text } else { colors.accent }
+            } else {
+                colors.border
+            })
+            .bg(background)
+            .text_color(foreground)
+            .cursor_pointer()
+            .on_click(move |_, _, cx| {
+                // Fora do desenho: escolher pode fechar esta janela.
+                let hub = hub.clone();
+                cx.defer(move |cx| hub.update(cx, |hub, cx| hub.choose(index, cx)));
+            })
+            .child(icon(name, 26., foreground))
+            .child(label)
+            .when(active, |option| {
+                option.child(div().absolute().top(px(8.)).right(px(8.)).child(icon(
+                    IconName::Check,
+                    16.,
+                    foreground,
+                )))
+            })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn keyboard(
+        &self,
+        keyboard: &Keyboard,
+        focused: bool,
+        // A largura de uma tecla comum nesta janela.
+        unit: f32,
+        // As teclas acesas e os botões apertados agora.
+        flashed: Option<(usize, usize)>,
+        pad: &PadState,
+        strings: &'static Strings,
+        colors: Palette,
+    ) -> Div {
+        let rows = ROWS.iter().enumerate().map(|(row, caps)| {
+            let keys = caps.iter().enumerate().map(|(column, &(key, width))| {
+                let selected = focused && keyboard.row == row && keyboard.column == column;
+                let latched = match key {
+                    Key::Shift => keyboard.shift,
+                    _ if keyboard.picked.contains(&key) => true,
+                    Key::Modifier(code, _) => keyboard.modifiers.contains(&code),
+                    _ => false,
+                };
+                let order = keyboard.picked.iter().position(|&picked| picked == key);
+                let badge = order.map(|order| {
+                    div()
+                        .absolute()
+                        .top(px(2.))
+                        .right(px(2.))
+                        .size(px(17.))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded_full()
+                        .border_1()
+                        .border_color(colors.on_accent)
+                        .bg(colors.accent)
+                        .text_size(px(10.5))
+                        .text_color(colors.on_accent)
+                        .child((order + 1).to_string())
+                });
+                let label: String = match key {
+                    Key::Char(low, high) => if keyboard.shift { high } else { low }.to_string(),
+                    Key::Code(_, label) | Key::Modifier(_, label) => label.into(),
+                    Key::Shift => "⇧ Shift".into(),
+                    Key::Space => strings.hub_space.into(),
+                    Key::Close => strings.hub_close_keyboard.into(),
+                };
+                let hub = self.hub.clone();
+                div()
+                    .id(("key", row * 100 + column))
+                    .relative()
+                    .w(px(unit * width + GAP * (width - 1.)))
+                    .h(px(unit * 0.82))
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(px(9.))
+                    .border_2()
+                    .border_color(if selected {
+                        colors.accent
+                    } else {
+                        colors.border
+                    })
+                    .bg(colors.raised)
+                    .when(latched, |cap| {
+                        cap.bg(colors.accent.opacity(0.3))
+                            .text_color(colors.text)
+                            .border_color(colors.accent)
+                    })
+                    .when(selected, |cap| {
+                        cap.bg(colors.accent).text_color(colors.on_accent)
+                    })
+                    .when(flashed == Some((row, column)), |cap| {
+                        cap.bg(colors.text)
+                            .text_color(colors.background)
+                            .border_color(colors.text)
+                    })
+                    .text_size(px(if label.chars().count() > 1 {
+                        unit * 0.24
+                    } else {
+                        unit * 0.36
+                    }))
+                    .cursor_pointer()
+                    .on_click(move |_, _, cx| {
+                        let hub = hub.clone();
+                        cx.defer(move |cx| {
+                            hub.update(cx, |hub, cx| hub.click_key(row, column, key, cx));
+                        });
+                    })
+                    .child(label)
+                    .children(badge)
+            });
+            div().flex().justify_center().gap(px(GAP)).children(keys)
+        });
+        let hints = [
+            ("A", strings.hub_hint_press, [PadButton::A, PadButton::A]),
+            ("B", strings.hub_hint_close, [PadButton::B, PadButton::B]),
+            ("X", strings.hub_hint_erase, [PadButton::X, PadButton::X]),
+            ("Y", strings.hub_hint_shift, [PadButton::Y, PadButton::Y]),
+            (
+                "LB / RB",
+                strings.hub_hint_caret,
+                [PadButton::LB, PadButton::RB],
+            ),
+            (
+                "LT",
+                strings.hub_hint_combine,
+                [PadButton::LT, PadButton::LT],
+            ),
+        ]
+        .map(|(name, action, buttons)| {
+            let on = buttons.iter().any(|&button| pad.holds(button));
+            div()
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .px(px(6.))
+                .py(px(2.))
+                .rounded(px(8.))
+                .when(on, |hint| {
+                    hint.bg(colors.accent).text_color(colors.on_accent)
+                })
+                .child(
+                    div()
+                        .px(px(8.))
+                        .rounded(px(6.))
+                        .border_1()
+                        .border_color(if on { colors.on_accent } else { colors.border })
+                        .child(name),
+                )
+                .child(
+                    div()
+                        .when(!on, |label| label.text_color(colors.text_muted))
+                        .child(action),
+                )
+        });
+        // O fim do que vem antes do cursor e o começo do que vem depois.
+        let before = keyboard.typed.before();
+        let skip = before.chars().count().saturating_sub(60);
+        let before: String = before.chars().skip(skip).collect();
+        let after: String = keyboard.typed.after().chars().take(30).collect();
+        let combo: Vec<String> = keyboard
+            .modifiers
+            .iter()
+            .map(|&key| key_name(key))
+            .collect();
+        let combo = (!combo.is_empty()).then(|| {
+            div()
+                .flex_none()
+                .mr(px(10.))
+                .px(px(10.))
+                .rounded(px(7.))
+                .bg(colors.accent)
+                .text_color(colors.on_accent)
+                .text_size(px(14.))
+                .child(format!("{} + …", combo.join(" + ")))
+        });
+        let preview = div()
+            .h(px(40.))
+            .px(px(14.))
+            .flex()
+            .items_center()
+            .overflow_hidden()
+            .whitespace_nowrap()
+            .rounded(px(10.))
+            .border_1()
+            .border_color(colors.border)
+            .bg(colors.background)
+            .text_size(px(18.))
+            .children(combo)
+            .child(before)
+            .child(div().w(px(2.)).h(px(22.)).flex_none().bg(colors.accent))
+            .child(after)
+            .when(keyboard.typed.is_empty(), |preview| {
+                preview.child(
+                    div()
+                        .pl(px(8.))
+                        .text_size(px(14.))
+                        .text_color(colors.text_muted)
+                        .child(strings.hub_preview_hint),
+                )
+            });
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(GAP))
+            .p(px(14.))
+            .rounded(px(18.))
+            .border_1()
+            .border_color(colors.border)
+            .bg(colors.surface)
+            .child(preview)
+            .children(rows)
+            .child(
+                div()
+                    .pt(px(6.))
+                    .flex()
+                    .justify_center()
+                    .gap(px(18.))
+                    .text_size(px(12.))
+                    .children(hints),
+            )
+    }
+}
+
+impl Render for HubView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let colors = Settings::palette(window.appearance(), cx);
+        let strings = Settings::strings(cx);
+        let hub = self.hub.read(cx);
+        let (open, option, cursor) = (hub.open, hub.option, hub.cursor);
+        let keyboard = hub.keyboard.clone();
+        let pad = hub.pad.clone();
+        let flashed = hub.flashed.as_ref().map(|(at, _)| *at);
+        // O teclado encolhe em telas estreitas.
+        let unit = ((window.viewport_size().width.as_f32() - 80. - 14. * GAP) / 15.5).min(UNIT);
+
+        let options = open.then(|| {
+            div()
+                .flex()
+                .justify_center()
+                .gap(px(14.))
+                .pt(px(36.))
+                .child(self.option(
+                    0,
+                    IconName::Keyboard,
+                    strings.hub_show_keyboard,
+                    option == Some(0),
+                    keyboard.is_some(),
+                    colors,
+                ))
+                .child(self.option(
+                    1,
+                    IconName::Pointer,
+                    strings.hub_show_cursor,
+                    option == Some(1),
+                    cursor,
+                    colors,
+                ))
+                .child(self.option(
+                    2,
+                    IconName::Close,
+                    strings.hub_close,
+                    option == Some(2),
+                    false,
+                    colors,
+                ))
+        });
+        let board = keyboard.map(|keyboard| {
+            self.keyboard(
+                &keyboard,
+                option.is_none(),
+                unit,
+                flashed,
+                &pad,
+                strings,
+                colors,
+            )
+        });
+
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .justify_between()
+            .items_center()
+            .text_color(colors.text)
+            .text_size(px(14.))
+            .font_family(FONT_FAMILY)
+            // O HUB escurece o que está atrás; só o teclado não.
+            .when(open, |root| root.bg(colors.background.opacity(0.82)))
+            .child(div().children(options))
+            .child(div().pb(px(18.)).children(board))
+    }
+}

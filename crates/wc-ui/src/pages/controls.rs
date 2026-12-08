@@ -29,7 +29,8 @@ use wc_core::{
 use super::{scaffold, search::matches};
 use crate::{
     assets::IconName,
-    components::{ScrollbarState, TextInput, TextInputEvent, Tooltip, icon, scroll_area},
+    components::{ScrollbarState, TextInput, TextInputEvent, Tooltip, icon, scroll_area, switch},
+    hub::Hub,
     i18n::Strings,
     settings::Settings,
     theme::Palette,
@@ -556,8 +557,45 @@ impl Render for ControlsPage {
                     colors,
                 ));
             let actions = self.render_actions(controller, strings, colors, window, cx);
+            // Só os de Xbox têm o comando de vibração.
+            let can_rumble = !controller.silenced
+                && self
+                    .live
+                    .get(&controller.id)
+                    .and_then(|live| live.input.as_ref())
+                    .is_some_and(|input| input.xbox);
+            let rumble = !Settings::preferences(cx)
+                .muted_vibration
+                .contains(&controller.id);
+            let id = controller.id.clone();
+            let vibration = div()
+                .flex()
+                .items_center()
+                .gap(px(10.))
+                .child(switch(
+                    "controller-vibration",
+                    can_rumble && rumble,
+                    can_rumble,
+                    None,
+                    colors,
+                    cx.listener(move |_, _, _, cx| {
+                        Settings::set_vibration(&id, !rumble, cx);
+                        if !rumble && let Some(hub) = Hub::global(cx) {
+                            hub.read(cx).buzz_controller(&id);
+                        }
+                        cx.notify();
+                    }),
+                ))
+                .child(strings.vibration_title)
+                .child(
+                    div()
+                        .text_size(px(12.))
+                        .text_color(colors.text_muted)
+                        .child(strings.vibration_body),
+                );
             details(controller, strings, colors)
                 .child(actions)
+                .child(vibration)
                 .child(
                     div()
                         .pt(px(14.))

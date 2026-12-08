@@ -54,6 +54,7 @@ icons! {
     PadLine => "pad-line",
     Pencil => "pencil",
     Plus => "plus",
+    Pointer => "pointer",
     Refresh => "refresh",
     Reset => "reset",
     Restore => "restore",

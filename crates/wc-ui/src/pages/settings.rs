@@ -6,7 +6,10 @@ use gpui::{
     IntoElement, ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _,
     StyledText, Subscription, Window, div, prelude::FluentBuilder as _, px,
 };
-use wc_core::{Autostart, CloseBehavior, NavigationStyle, Preferences, backup};
+use wc_core::{
+    Autostart, CloseBehavior, NavigationStyle, Preferences, backup,
+    hub::{Binding, HubAction},
+};
 
 use super::{
     scaffold,
@@ -15,10 +18,11 @@ use super::{
 use crate::{
     assets::IconName,
     components::{
-        ButtonStyle, ScrollbarState, TextInput, TextInputEvent, button, icon, menu, menu_choice,
-        popover, scroll_area, select, switch,
+        ButtonStyle, ScrollbarState, TextInput, TextInputEvent, button, icon, icon_button, menu,
+        menu_choice, popover, scroll_area, select, switch,
     },
     files,
+    hub::Hub,
     i18n::Strings,
     settings::Settings,
     theme::Palette,
@@ -86,7 +90,16 @@ impl Section {
                 strings.transfer_export,
                 strings.transfer_import,
             ],
-            Self::Shortcuts => vec![strings.shortcuts_subtitle],
+            Self::Shortcuts => vec![
+                strings.shortcuts_subtitle,
+                strings.shortcut_hub,
+                strings.shortcut_keyboard,
+                strings.shortcut_cursor,
+                strings.shortcut_primary,
+                strings.shortcut_secondary,
+                strings.game_bar_title,
+                strings.game_bar_body,
+            ],
         }
     }
 }
@@ -176,6 +189,9 @@ pub struct SettingsPage {
     autostart_flips: Flips,
     minimized_flips: Flips,
     tray_flips: Flips,
+    game_bar_flips: Flips,
+    /// A última mudança da Game Bar falhou.
+    game_bar_failed: bool,
     /// A lista do comportamento ao fechar está aberta.
     choosing_close: bool,
     choosing_navigation: bool,
@@ -198,12 +214,17 @@ impl SettingsPage {
             cx.notify();
         });
         let state = AutostartState::read(autostart.as_ref());
+        if let Some(hub) = Hub::global(cx) {
+            cx.observe(&hub, |_, _, cx| cx.notify()).detach();
+        }
         Self {
             autostart,
             state,
             autostart_flips: Flips::default(),
             minimized_flips: Flips::default(),
             tray_flips: Flips::default(),
+            game_bar_flips: Flips::default(),
+            game_bar_failed: false,
             choosing_close: false,
             choosing_navigation: false,
             importing: None,
@@ -230,7 +251,17 @@ impl SettingsPage {
         self.search.read(cx).content().to_string()
     }
 
+    /// Desiste de esperar uma tecla de atalho.
+    pub fn stop_recording(&self, cx: &mut Context<Self>) {
+        if let Some(hub) = Hub::global(cx)
+            && hub.read(cx).recording().is_some()
+        {
+            hub.update(cx, |hub, cx| hub.record(None, cx));
+        }
+    }
+
     fn choose_section(&mut self, section: Section, cx: &mut Context<Self>) {
+        self.stop_recording(cx);
         if self.section != section {
             self.section = section;
             // Cada seção começa do topo.
@@ -246,6 +277,7 @@ impl SettingsPage {
         self.autostart_flips.animate = false;
         self.minimized_flips.animate = false;
         self.tray_flips.animate = false;
+        self.game_bar_flips.animate = false;
         self.close_menu(cx);
         let state = AutostartState::read(self.autostart.as_ref());
         if self.state != state {
@@ -407,6 +439,166 @@ impl SettingsPage {
             colors,
             div().flex().flex_none().gap(px(8.)).children(buttons),
         )
+    }
+
+    /// Cada ação do HUB com a tecla primária e a secundária. Clicar numa delas
+    /// espera o próximo conjunto de teclas ou botões.
+    fn set_game_bar(&mut self, on: bool, cx: &mut Context<Self>) {
+        let Some(hub) = Hub::global(cx) else {
+            return;
+        };
+        let result = hub.read(cx).system().set_game_bar_button(on);
+        if let Err(error) = &result {
+            wc_core::log!("não foi possível mudar a Game Bar no controle: {error}");
+        }
+        self.game_bar_failed = result.is_err();
+        if result.is_ok() {
+            self.game_bar_flips.flip();
+        }
+        cx.notify();
+    }
+
+    /// A opção do Windows que abre a Game Bar pelo botão do controle.
+    fn render_game_bar(
+        &self,
+        strings: &'static Strings,
+        colors: Palette,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let on = Hub::global(cx).is_some_and(|hub| hub.read(cx).system().game_bar_on_controller());
+        let settings = button(
+            "game-bar-settings",
+            strings.game_bar_settings,
+            ButtonStyle::Secondary,
+            true,
+            colors,
+            cx.listener(|_, _, _, cx| cx.open_url("ms-settings:gaming-gamebar")),
+        );
+        let toggle = switch(
+            "game-bar-switch",
+            on,
+            true,
+            self.game_bar_flips.animation(),
+            colors,
+            cx.listener(move |this, _, _, cx| this.set_game_bar(!on, cx)),
+        );
+        setting_row(
+            strings.game_bar_title,
+            strings.game_bar_body,
+            self.game_bar_failed.then_some(strings.game_bar_error),
+            &self.query(cx),
+            &[],
+            colors,
+            div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(px(12.))
+                .child(settings)
+                .child(toggle),
+        )
+    }
+
+    fn render_shortcuts(
+        &self,
+        strings: &'static Strings,
+        colors: Palette,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let query = self.query(cx);
+        let recording = Hub::global(cx).and_then(|hub| hub.read(cx).recording());
+        let shortcuts = Settings::preferences(cx).shortcuts.clone();
+        let rows = HubAction::ALL.into_iter().enumerate().map(|(row, action)| {
+            let (title, body) = match action {
+                HubAction::Hub => (strings.shortcut_hub, strings.shortcut_hub_body),
+                HubAction::Keyboard => (strings.shortcut_keyboard, strings.shortcut_keyboard_body),
+                HubAction::Cursor => (strings.shortcut_cursor, strings.shortcut_cursor_body),
+            };
+            let slots = shortcuts.slots(action);
+            let controls =
+                [(false, &slots.primary), (true, &slots.secondary)].map(|(secondary, binding)| {
+                    let waiting = recording == Some((action, secondary));
+                    let label = if waiting {
+                        strings.shortcut_press.to_string()
+                    } else if binding.is_empty() {
+                        strings.shortcut_none.to_string()
+                    } else {
+                        binding.label()
+                    };
+                    let id = row * 2 + usize::from(secondary);
+                    let field = button(
+                        ("shortcut", id),
+                        label,
+                        if waiting {
+                            ButtonStyle::Primary
+                        } else {
+                            ButtonStyle::Secondary
+                        },
+                        true,
+                        colors,
+                        cx.listener(move |_, _, _, cx| {
+                            let target = (!waiting).then_some((action, secondary));
+                            if let Some(hub) = Hub::global(cx) {
+                                hub.update(cx, |hub, cx| hub.record(target, cx));
+                            }
+                        }),
+                    );
+                    let clear = icon_button(
+                        ("shortcut-clear", id),
+                        IconName::Close,
+                        strings.shortcut_clear,
+                        !binding.is_empty(),
+                        colors,
+                        cx.listener(move |_, _, _, cx| {
+                            Settings::set_shortcut(action, secondary, Binding::default(), cx);
+                            cx.notify();
+                        }),
+                    );
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(3.))
+                        .child(
+                            div()
+                                .text_size(px(11.))
+                                .text_color(colors.text_muted)
+                                .child(if secondary {
+                                    strings.shortcut_secondary
+                                } else {
+                                    strings.shortcut_primary
+                                }),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(4.))
+                                .child(div().flex().min_w(px(130.)).child(field))
+                                .child(clear),
+                        )
+                });
+            setting_row(
+                title,
+                body,
+                None,
+                &query,
+                &[],
+                colors,
+                div().flex().flex_none().gap(px(12.)).children(controls),
+            )
+        });
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(10.))
+            .pr(px(10.))
+            .child(div().text_color(colors.text_muted).child(highlighted(
+                strings.shortcuts_subtitle,
+                &query,
+                colors,
+            )))
+            .children(rows)
+            .child(self.render_game_bar(strings, colors, cx))
     }
 
     fn toggle_navigation_menu(&mut self, cx: &mut Context<Self>) {
@@ -694,12 +886,7 @@ impl Render for SettingsPage {
         let content = current.map(|section| {
             let body = match section {
                 Section::General => self.render_general(strings, colors, window, cx),
-                // Ainda sem atalhos para configurar.
-                Section::Shortcuts => div().text_color(colors.text_muted).child(highlighted(
-                    strings.shortcuts_subtitle,
-                    &self.query(cx),
-                    colors,
-                )),
+                Section::Shortcuts => self.render_shortcuts(strings, colors, cx),
             };
             div()
                 .size_full()

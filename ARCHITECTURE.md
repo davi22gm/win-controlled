@@ -55,6 +55,12 @@ do GPUI Kit, não da Zed Industries). Para atualizar, suba junto o `channel` em
 - **Exportação:** `wc-core/src/backup.rs`, TOML marcado com a chave
   `win_controlled`. Importar configurações mantém a janela e os controles
   silenciados; a inicialização com o Windows não faz parte do arquivo.
+- **HUB:** `wc-ui/src/hub` decide e desenha; `wc-app/src/hub.rs` lê todos os
+  controles em segundo plano, observa o teclado por um gancho de baixo nível,
+  digita com `SendInput` e prepara janelas que não tomam o foco. O cursor do
+  controle substitui a seta do Windows (`SetSystemCursor`, restaurada ao desligar,
+  sair ou abrir o app) e anda numa thread própria (`wc-app/src/cursor.rs`). Um atalho é
+  reconhecido ao soltar a primeira tecla (`wc-core/src/hub.rs`).
 - **Silenciar:** `pnputil /disable-device` no aparelho inteiro, elevado só nessa
   hora. O Windows para de listá-lo, então o app o guarda em
   `silenced_controllers` e confirma o estado antes de mostrá-lo. Sem driver de

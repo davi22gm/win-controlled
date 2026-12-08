@@ -60,6 +60,18 @@ cargo run -p wc-app --example make_icon
   até 10 perfis por controle (o Padrão e mais nove), que podem ser
   renomeados, copiados, restaurados e excluídos. **Por enquanto os valores só
   valem no teste ao vivo**: nada é gravado no controle nem muda nos jogos.
+- **HUB** para controlar o PC com o controle: painel sobre o monitor, teclado
+  virtual que digita no programa em primeiro plano e um cursor movido pelo
+  analógico direito (RT clica e arrasta, LT é o botão direito).
+  Segurar LT combina teclas (Ctrl + C), sem clicar com o botão direito, e as
+  teclas do atalho ficam marcadas com a ordem. O teclado mostra o que foi
+  digitado, acende as teclas e dá um toque de
+  vibração, que pode ser desligado por controle na tela Controles. Atalhos primário e secundário (teclado ou controle) em
+  Configurações › Atalhos; por padrão Guide, Guide + LT e Guide + RT. Enquanto o
+  HUB ou o teclado estão abertos, o teclado físico fica retido (Esc fecha).
+- Em Configurações › Atalhos, um interruptor para a opção do Windows que abre a
+  Xbox Game Bar pelo botão do controle. Enquanto ligada, um aviso discreto no
+  topo oferece desativá-la ou desconsiderar.
 - Configurações em duas colunas: à esquerda a busca e as seções App e Atalhos
   (esta ainda vazia).
 - Em App: iniciar automaticamente com o Windows, iniciar minimizado, minimizar

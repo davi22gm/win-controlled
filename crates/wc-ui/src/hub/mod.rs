@@ -1,0 +1,628 @@
+//! O HUB: decide o que está aberto, responde aos atalhos e aos botões, e move o
+//! cursor. As janelas só desenham o estado daqui.
+
+mod view;
+
+use std::{
+    rc::Rc,
+    time::{Duration, Instant},
+};
+
+use async_channel::Receiver;
+use gpui::{
+    App, AppContext as _, Bounds, Context, Entity, Global, Subscription, Task,
+    WindowBackgroundAppearance, WindowBounds, WindowHandle, WindowKind, WindowOptions, point, px,
+    size,
+};
+use wc_core::{
+    hub::{Binding, Chord, HubAction, HubInput, HubSystem, PadButton, PadState, Screen},
+    keyboard::{Key, Keyboard, Output, position},
+};
+
+use crate::{settings::Settings, shell::native_window};
+use view::HubView;
+
+/// O passo das repetições.
+const TICK: Duration = Duration::from_millis(16);
+/// Segurar uma direção espera isto e então repete.
+const REPEAT_AFTER: Duration = Duration::from_millis(350);
+const REPEAT_EVERY: Duration = Duration::from_millis(80);
+/// Quanto uma tecla continua acesa depois de apertada.
+const FLASH: Duration = Duration::from_millis(140);
+/// Quanto o analógico esquerdo precisa sair do centro para navegar.
+const NAVIGATE: f32 = 0.55;
+/// Altura do teclado quando ele abre sem o HUB.
+const DOCK_HEIGHT: f32 = 490.;
+
+/// Os botões das opções no alto do HUB.
+const OPTIONS: usize = 3;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Direction {
+    Up,
+    Down,
+    Left,
+    Right,
+}
+
+/// O que se repete enquanto fica apertado.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Held {
+    Move(Direction),
+    Erase,
+    CaretLeft,
+    CaretRight,
+}
+
+struct GlobalHub(Entity<Hub>);
+
+impl Global for GlobalHub {}
+
+pub struct Hub {
+    system: Rc<dyn HubSystem>,
+    pad: PadState,
+    pad_chord: Chord<PadButton>,
+    key_chord: Chord<u16>,
+    /// Esperando o usuário apertar a nova tecla: a ação e se é a secundária.
+    recording: Option<(HubAction, bool)>,
+    open: bool,
+    keyboard: Option<Keyboard>,
+    /// A opção do alto marcada; `None` quando a navegação está no teclado.
+    option: Option<usize>,
+    cursor: bool,
+    /// Os botões do mouse que o controle mantém apertados: esquerdo e direito.
+    clicking: [bool; 2],
+    /// A tecla acesa (linha e coluna) e a tarefa que a apaga. Só uma: apertar
+    /// outra apaga a anterior, sem deixar rastro.
+    flashed: Option<((usize, usize), Task<()>)>,
+    /// A janela do HUB e se ela cobre o monitor.
+    window: Option<(WindowHandle<HubView>, bool)>,
+    repeating: Option<(Held, Instant)>,
+    ticking: Option<Task<()>>,
+    _events: Task<()>,
+    _settings: Subscription,
+}
+
+impl Hub {
+    pub fn init(system: Rc<dyn HubSystem>, events: Receiver<HubInput>, cx: &mut App) {
+        let hub = cx.new(|cx| {
+            let events = cx.spawn(async move |this, cx| {
+                while let Ok(event) = events.recv().await {
+                    if this
+                        .update(cx, |this: &mut Hub, cx| this.handle(event, cx))
+                        .is_err()
+                    {
+                        break;
+                    }
+                }
+            });
+            // Tema e idioma mudam o que as janelas desenham.
+            let settings = cx.observe_global::<Settings>(|_, cx| cx.notify());
+            Self {
+                system,
+                pad: PadState::default(),
+                pad_chord: Chord::default(),
+                key_chord: Chord::default(),
+                recording: None,
+                open: false,
+                keyboard: None,
+                option: None,
+                cursor: false,
+                clicking: [false; 2],
+                flashed: None,
+                window: None,
+                repeating: None,
+                ticking: None,
+                _events: events,
+                _settings: settings,
+            }
+        });
+        cx.set_global(GlobalHub(hub));
+    }
+
+    pub fn global(cx: &App) -> Option<Entity<Hub>> {
+        cx.try_global::<GlobalHub>().map(|hub| hub.0.clone())
+    }
+
+    /// O que o sistema oferece, para a opção da Game Bar nas configurações.
+    pub fn system(&self) -> Rc<dyn HubSystem> {
+        Rc::clone(&self.system)
+    }
+
+    pub fn recording(&self) -> Option<(HubAction, bool)> {
+        self.recording
+    }
+
+    /// Passa a esperar a nova tecla de um atalho.
+    pub fn record(&mut self, target: Option<(HubAction, bool)>, cx: &mut Context<Self>) {
+        self.recording = target;
+        self.pad_chord = Chord::default();
+        self.key_chord = Chord::default();
+        self.sync_block();
+        cx.notify();
+    }
+
+    fn showing(&self) -> bool {
+        self.open || self.keyboard.is_some()
+    }
+
+    fn sync_block(&self) {
+        // Gravando, a tecla escolhida não deve agir em nada.
+        self.system
+            .block_keyboard(self.showing() || self.recording.is_some());
+    }
+
+    fn handle(&mut self, event: HubInput, cx: &mut Context<Self>) {
+        match event {
+            HubInput::Key { key, down } => {
+                if down && key == 0x1b && (self.recording.is_some() || self.showing()) {
+                    // Esc sempre sai: da gravação ou do HUB.
+                    if self.recording.is_some() {
+                        self.record(None, cx);
+                    } else {
+                        self.close(cx);
+                    }
+                    return;
+                }
+                let done = if down {
+                    self.key_chord.press(key);
+                    None
+                } else {
+                    self.key_chord.release(key)
+                };
+                if let Some(keys) = done {
+                    self.chord(
+                        Binding {
+                            keys,
+                            pad: Vec::new(),
+                        },
+                        cx,
+                    );
+                }
+            }
+            HubInput::Pad(state) => {
+                let before = std::mem::replace(&mut self.pad, state);
+                let held = self.pad.held.clone();
+                let combining = self.pad.holds(PadButton::LT) && !self.pad.holds(PadButton::Guide);
+                if let Some(keyboard) = &mut self.keyboard {
+                    keyboard.combine(combining);
+                }
+                if let Some(pad) = self.pad_chord.update(&held) {
+                    self.chord(Binding::pad(&pad), cx);
+                }
+                // Com Guide apertado, é um atalho em andamento.
+                if self.recording.is_none() && !self.pad.holds(PadButton::Guide) {
+                    for &button in &held {
+                        if !before.holds(button) {
+                            self.pressed(button, cx);
+                        }
+                    }
+                }
+                self.sync_clicks();
+                self.sync_ticking(cx);
+                // As dicas do teclado acendem com os botões.
+                if self.showing() {
+                    cx.notify();
+                }
+            }
+        }
+    }
+
+    /// RT segura o botão esquerdo do mouse e LT o direito, para clicar e
+    /// arrastar, enquanto o cursor do controle está na tela.
+    fn sync_clicks(&mut self) {
+        let enabled = self.cursor && self.recording.is_none();
+        for (side, trigger) in [PadButton::RT, PadButton::LT].into_iter().enumerate() {
+            let combines = trigger == PadButton::LT && self.keyboard.is_some();
+            let down = clicking(
+                self.clicking[side],
+                enabled && !combines,
+                &self.pad,
+                trigger,
+            );
+            if down != self.clicking[side] {
+                self.clicking[side] = down;
+                self.system.mouse_button(side == 1, down);
+            }
+        }
+    }
+
+    fn chord(&mut self, binding: Binding, cx: &mut Context<Self>) {
+        if let Some((action, secondary)) = self.recording {
+            Settings::set_shortcut(action, secondary, binding, cx);
+            self.record(None, cx);
+            return;
+        }
+        let action = Settings::preferences(cx).shortcuts.action(&binding);
+        if let Some(action) = action {
+            wc_core::log!("atalho do HUB: {action:?} ({})", binding.label());
+        }
+        match action {
+            Some(HubAction::Hub) => self.toggle_hub(cx),
+            Some(HubAction::Keyboard) => self.toggle_keyboard(cx),
+            Some(HubAction::Cursor) => self.toggle_cursor(cx),
+            None => {}
+        }
+    }
+
+    fn toggle_hub(&mut self, cx: &mut Context<Self>) {
+        if self.open {
+            self.close(cx);
+        } else {
+            self.open = true;
+            self.option = self.keyboard.is_none().then_some(0);
+            self.refresh(cx);
+        }
+    }
+
+    fn toggle_keyboard(&mut self, cx: &mut Context<Self>) {
+        if self.keyboard.take().is_none() {
+            self.keyboard = Some(Keyboard::new());
+            self.option = None;
+        } else if self.open {
+            self.option = Some(0);
+        }
+        self.refresh(cx);
+    }
+
+    fn toggle_cursor(&mut self, cx: &mut Context<Self>) {
+        self.cursor = !self.cursor;
+        self.system.controller_cursor(self.cursor);
+        self.sync_clicks();
+        self.refresh(cx);
+    }
+
+    fn close(&mut self, cx: &mut Context<Self>) {
+        self.open = false;
+        self.keyboard = None;
+        self.repeating = None;
+        self.refresh(cx);
+    }
+
+    /// Um botão que acabou de ser apertado, com o HUB ou o teclado na tela.
+    fn pressed(&mut self, button: PadButton, cx: &mut Context<Self>) {
+        if !self.showing() {
+            return;
+        }
+        if let Some(held) = self.held_of(button) {
+            self.repeating = Some((held, Instant::now() + REPEAT_AFTER));
+            self.repeat(held, cx);
+            return;
+        }
+        match button {
+            PadButton::A => match self.option {
+                Some(option) => self.choose(option, cx),
+                None => {
+                    if let Some(keyboard) = &mut self.keyboard {
+                        let at = (keyboard.row, keyboard.column);
+                        let output = keyboard.press();
+                        self.flash(at, cx);
+                        self.output(output, cx);
+                    }
+                }
+            },
+            PadButton::B => {
+                if self.keyboard.is_some() {
+                    self.toggle_keyboard(cx);
+                } else {
+                    self.close(cx);
+                }
+            }
+            PadButton::Y => {
+                if let Some(keyboard) = &mut self.keyboard {
+                    keyboard.shift = !keyboard.shift;
+                    if let Some(at) = position(|key| key == Key::Shift) {
+                        self.flash(at, cx);
+                    }
+                    self.buzz(cx);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn held_of(&self, button: PadButton) -> Option<Held> {
+        Some(match button {
+            PadButton::Up => Held::Move(Direction::Up),
+            PadButton::Down => Held::Move(Direction::Down),
+            PadButton::Left => Held::Move(Direction::Left),
+            PadButton::Right => Held::Move(Direction::Right),
+            PadButton::X if self.keyboard.is_some() => Held::Erase,
+            PadButton::LB if self.keyboard.is_some() => Held::CaretLeft,
+            PadButton::RB if self.keyboard.is_some() => Held::CaretRight,
+            _ => return None,
+        })
+    }
+
+    /// O que está segurado agora: um botão ou o analógico esquerdo.
+    fn holding(&self) -> Option<Held> {
+        if !self.showing() || self.pad.holds(PadButton::Guide) {
+            return None;
+        }
+        let stick = self.pad.left;
+        self.pad
+            .held
+            .iter()
+            .find_map(|&button| self.held_of(button))
+            .or_else(|| {
+                let direction = if stick.x.abs() > stick.y.abs() && stick.x.abs() > NAVIGATE {
+                    if stick.x > 0. {
+                        Direction::Right
+                    } else {
+                        Direction::Left
+                    }
+                } else if stick.y.abs() > NAVIGATE {
+                    if stick.y > 0. {
+                        Direction::Up
+                    } else {
+                        Direction::Down
+                    }
+                } else {
+                    return None;
+                };
+                Some(Held::Move(direction))
+            })
+    }
+
+    fn repeat(&mut self, held: Held, cx: &mut Context<Self>) {
+        match held {
+            Held::Move(direction) => self.navigate(direction),
+            Held::Erase => self.shortcut_key(0x08, cx),
+            Held::CaretLeft => self.shortcut_key(0x25, cx),
+            Held::CaretRight => self.shortcut_key(0x27, cx),
+        }
+        cx.notify();
+    }
+
+    /// Um atalho do controle que vale por uma tecla: X, LB e RB.
+    fn shortcut_key(&mut self, code: u16, cx: &mut Context<Self>) {
+        if let Some(at) = position(|key| matches!(key, Key::Code(other, _) if other == code)) {
+            self.flash(at, cx);
+        }
+        self.output(
+            Output::Tap {
+                key: code,
+                modifiers: Vec::new(),
+            },
+            cx,
+        );
+    }
+
+    /// Acende uma tecla do teclado por um instante.
+    fn flash(&mut self, at: (usize, usize), cx: &mut Context<Self>) {
+        let off = cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(FLASH).await;
+            // A falha só ocorre se o HUB já foi destruído.
+            let _ = this.update(cx, |this, cx| {
+                this.flashed = None;
+                cx.notify();
+            });
+        });
+        self.flashed = Some((at, off));
+        cx.notify();
+    }
+
+    fn buzz(&self, cx: &App) {
+        self.system
+            .rumble(None, &Settings::preferences(cx).muted_vibration);
+    }
+
+    /// Uma vibração de amostra, ao ligar a opção de um controle.
+    pub fn buzz_controller(&self, id: &str) {
+        self.system.rumble(Some(id), &[]);
+    }
+
+    fn navigate(&mut self, direction: Direction) {
+        match (self.option, &mut self.keyboard) {
+            (Some(option), keyboard) => match direction {
+                Direction::Left => self.option = Some((option + OPTIONS - 1) % OPTIONS),
+                Direction::Right => self.option = Some((option + 1) % OPTIONS),
+                Direction::Down if keyboard.is_some() => self.option = None,
+                _ => {}
+            },
+            (None, Some(keyboard)) => match direction {
+                Direction::Left => keyboard.sideways(-1),
+                Direction::Right => keyboard.sideways(1),
+                Direction::Down => {
+                    keyboard.vertical(true);
+                }
+                // Acima da primeira linha estão as opções do HUB.
+                Direction::Up => {
+                    if !keyboard.vertical(false) && self.open {
+                        self.option = Some(0);
+                    }
+                }
+            },
+            (None, None) => {}
+        }
+    }
+
+    /// Uma das opções do alto: teclado, cursor ou fechar.
+    fn choose(&mut self, option: usize, cx: &mut Context<Self>) {
+        match option {
+            0 => self.toggle_keyboard(cx),
+            1 => self.toggle_cursor(cx),
+            _ => self.close(cx),
+        }
+    }
+
+    /// Um clique do mouse numa tecla do teclado virtual.
+    fn click_key(&mut self, row: usize, column: usize, key: Key, cx: &mut Context<Self>) {
+        if let Some(keyboard) = &mut self.keyboard {
+            (keyboard.row, keyboard.column) = (row, column);
+            self.option = None;
+            let output = keyboard.activate(key);
+            self.flash((row, column), cx);
+            self.output(output, cx);
+        }
+    }
+
+    fn output(&mut self, output: Output, cx: &mut Context<Self>) {
+        if let Some(keyboard) = &mut self.keyboard {
+            keyboard.typed.apply(&output);
+        }
+        self.buzz(cx);
+        match output {
+            Output::Char(letter) => self.system.type_char(letter),
+            Output::Tap { key, modifiers } => self.system.tap(key, &modifiers),
+            Output::Close => self.toggle_keyboard(cx),
+            Output::Nothing => {}
+        }
+        cx.notify();
+    }
+
+    /// Aplica o estado: retém ou solta o teclado e acerta as janelas.
+    fn refresh(&mut self, cx: &mut Context<Self>) {
+        self.sync_block();
+        // Uma janela é desenhada ao abrir, e o desenho lê o HUB: elas só podem
+        // ser abertas depois que esta alteração terminar.
+        let hub = cx.entity();
+        cx.defer(move |cx| sync_windows(&hub, cx));
+        self.sync_ticking(cx);
+        cx.notify();
+    }
+
+    /// O relógio só anda enquanto há o que repetir.
+    fn sync_ticking(&mut self, cx: &mut Context<Self>) {
+        let needed = self.holding().is_some();
+        if !needed {
+            self.repeating = None;
+            self.ticking = None;
+        } else if self.ticking.is_none() {
+            self.ticking = Some(cx.spawn(async move |this, cx| {
+                loop {
+                    cx.background_executor().timer(TICK).await;
+                    if this
+                        .update(cx, |this, cx| this.tick(Instant::now(), cx))
+                        .is_err()
+                    {
+                        break;
+                    }
+                }
+            }));
+        }
+    }
+
+    fn tick(&mut self, now: Instant, cx: &mut Context<Self>) {
+        match (self.holding(), self.repeating) {
+            (Some(held), Some((current, due))) if held == current => {
+                if now >= due {
+                    self.repeating = Some((held, now + REPEAT_EVERY));
+                    self.repeat(held, cx);
+                }
+            }
+            // Uma direção nova do analógico age na hora.
+            (Some(held), _) => {
+                self.repeating = Some((held, now + REPEAT_AFTER));
+                self.repeat(held, cx);
+            }
+            (None, _) => self.repeating = None,
+        }
+    }
+}
+
+/// Se o botão do mouse de um gatilho deve estar apertado. Começar com Guide
+/// apertado é um atalho (Guide + RT), não um clique.
+fn clicking(down: bool, enabled: bool, pad: &PadState, trigger: PadButton) -> bool {
+    enabled && pad.holds(trigger) && (down || !pad.holds(PadButton::Guide))
+}
+
+/// Abre, troca ou fecha as janelas conforme o estado. Chamada fora de qualquer
+/// alteração do HUB.
+fn sync_windows(hub: &Entity<Hub>, cx: &mut App) {
+    let state = hub.read(cx);
+    let system = Rc::clone(&state.system);
+    let wanted = state.showing().then_some(state.open);
+    let current = state.window;
+
+    if current.map(|(_, full)| full) != wanted {
+        if let Some((window, _)) = current {
+            // Falha apenas se a janela já foi fechada.
+            let _ = window.update(cx, |_, window, _| window.remove_window());
+        }
+        let opened = wanted.and_then(|full| open_hub(hub, system.as_ref(), full, cx));
+        hub.update(cx, |hub, cx| {
+            hub.window = opened;
+            // Sem janela não há como fechar: o teclado não pode ficar retido.
+            if opened.is_none() && wanted.is_some() {
+                hub.open = false;
+                hub.keyboard = None;
+                hub.sync_block();
+                cx.notify();
+            }
+        });
+    }
+}
+
+fn open_hub(
+    hub: &Entity<Hub>,
+    system: &dyn HubSystem,
+    full: bool,
+    cx: &mut App,
+) -> Option<(WindowHandle<HubView>, bool)> {
+    let mut area = system.screen();
+    if !full {
+        // Só a faixa de baixo, para o resto da tela continuar clicável.
+        let height = ((DOCK_HEIGHT * area.scale) as i32).min(area.height);
+        area.y += area.height - height;
+        area.height = height;
+    }
+    let hub = hub.clone();
+    let opened = cx.open_window(overlay_options(area), |_, cx| {
+        cx.new(|cx| HubView::new(hub, cx))
+    });
+    match opened {
+        Ok(window) => {
+            match window.update(cx, |_, window, _| native_window(window)) {
+                Ok(Some(id)) => system.overlay(id, area),
+                _ => wc_core::log!("o HUB abriu sem ficar por cima das outras janelas"),
+            }
+            Some((window, full))
+        }
+        Err(error) => {
+            wc_core::log!("não foi possível abrir o HUB: {error}");
+            None
+        }
+    }
+}
+
+fn overlay_options(area: Screen) -> WindowOptions {
+    let logical = |value: i32| px(value as f32 / area.scale);
+    WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+            point(logical(area.x), logical(area.y)),
+            size(logical(area.width), logical(area.height)),
+        ))),
+        titlebar: None,
+        focus: false,
+        show: true,
+        kind: WindowKind::PopUp,
+        is_movable: false,
+        is_resizable: false,
+        is_minimizable: false,
+        window_background: WindowBackgroundAppearance::Transparent,
+        app_id: Some("win-controlled".into()),
+        window_min_size: Some(size(px(1.), px(1.))),
+        ..Default::default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_trigger_clicks_unless_it_is_part_of_a_shortcut() {
+        let pad = |held: &[PadButton]| PadState {
+            held: held.to_vec(),
+            ..PadState::default()
+        };
+        let (rt, guide) = (PadButton::RT, PadButton::Guide);
+        assert!(clicking(false, true, &pad(&[rt]), rt));
+        assert!(!clicking(false, true, &pad(&[guide, rt]), rt));
+        // Já arrastando, o Guide não solta; esconder o cursor solta.
+        assert!(clicking(true, true, &pad(&[guide, rt]), rt));
+        assert!(!clicking(true, false, &pad(&[rt]), rt));
+        assert!(!clicking(true, true, &pad(&[]), rt));
+    }
+}

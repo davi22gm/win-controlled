@@ -7,6 +7,7 @@ mod actions;
 mod assets;
 mod components;
 mod files;
+mod hub;
 mod i18n;
 mod pages;
 mod settings;
@@ -15,6 +16,7 @@ mod theme;
 
 use std::{
     process::ExitCode,
+    rc::Rc,
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -27,6 +29,7 @@ use gpui::{
 };
 use wc_core::{
     AppRequest, Autostart, Controllers, Preferences, Tray, WindowPlacement,
+    hub::{HubInput, HubSystem},
     preferences::PreferencesWriter,
 };
 
@@ -36,6 +39,10 @@ pub const APP_NAME: &str = "Win-Controlled";
 
 /// Ligação da interface com a área de trabalho do sistema.
 pub struct DesktopLink {
+    /// O que o HUB pede ao sistema.
+    pub hub: Rc<dyn HubSystem>,
+    /// Os controles e o teclado, para os atalhos do HUB.
+    pub hub_inputs: Receiver<HubInput>,
     /// Lê os controles ligados ao computador.
     pub controllers: Arc<dyn Controllers>,
     /// Avisa que um dispositivo entrou ou saiu.
@@ -66,6 +73,7 @@ pub fn run(
         .run(move |cx: &mut App| {
             Settings::init(preferences, writer, cx);
             actions::bind_keys(cx);
+            hub::Hub::init(Rc::clone(&desktop.hub), desktop.hub_inputs.clone(), cx);
 
             if let Err(error) = open_main_window(desktop, autostart, minimized, cx) {
                 wc_core::log!("não foi possível abrir a janela: {error}");

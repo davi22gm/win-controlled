@@ -4,7 +4,7 @@ mod store;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{controller::Controller, profile::ControllerProfiles};
+use crate::{controller::Controller, hub::Shortcuts, profile::ControllerProfiles};
 
 pub use store::{
     CONFIG_DIR_ENV, PreferencesWriter, StoreError, default_path, load, load_or_default, save,
@@ -93,6 +93,12 @@ pub struct Preferences {
     pub silenced_controllers: Vec<Controller>,
     /// Os perfis de cada controle já configurado.
     pub controller_profiles: Vec<ControllerProfiles>,
+    /// Os controles com a vibração do app desligada.
+    pub muted_vibration: Vec<String>,
+    /// O usuário desconsiderou o aviso da Game Bar.
+    pub hide_game_bar_notice: bool,
+    /// Os atalhos do HUB.
+    pub shortcuts: Shortcuts,
     /// A última posição da janela; `None` até ela ser aberta pela primeira vez.
     /// Tabela no TOML: deve ser o último campo.
     pub window: Option<WindowPlacement>,
@@ -110,6 +116,9 @@ impl Default for Preferences {
             navigation: NavigationStyle::default(),
             silenced_controllers: Vec::new(),
             controller_profiles: Vec::new(),
+            muted_vibration: Vec::new(),
+            hide_game_bar_notice: false,
+            shortcuts: Shortcuts::default(),
             window: None,
         }
     }

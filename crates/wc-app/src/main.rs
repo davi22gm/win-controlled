@@ -3,11 +3,14 @@
 
 mod autostart;
 mod controllers;
+mod cursor;
+mod gamebar;
+mod hub;
 mod input;
 mod instance;
 mod tray;
 
-use std::{process::ExitCode, sync::Arc};
+use std::{process::ExitCode, rc::Rc, sync::Arc};
 
 use wc_core::{
     Tray,
@@ -67,7 +70,13 @@ fn main() -> ExitCode {
     let _watch = DeviceWatch::start(changes)
         .inspect_err(|error| wc_core::log!("sem detecção de controles novos: {error}"))
         .ok();
+    let (hub_events, hub_inputs) = async_channel::unbounded();
+    if let Err(error) = hub::start(hub_events) {
+        wc_core::log!("HUB indisponível: {error}");
+    }
     let desktop = DesktopLink {
+        hub: Rc::new(hub::WindowsHub::new()),
+        hub_inputs,
         controllers: Arc::new(WindowsControllers),
         controller_changes,
         autostarted: std::env::args().any(|argument| argument == AUTOSTART_FLAG),
@@ -77,5 +86,8 @@ fn main() -> ExitCode {
             .map(|tray| Box::new(tray.handle()) as Box<dyn Tray>),
     };
 
-    wc_ui::run(loaded, writer, desktop, Box::new(WindowsAutostart::new()))
+    let exit = wc_ui::run(loaded, writer, desktop, Box::new(WindowsAutostart::new()));
+    // Sair com o cursor do controle ligado não o deixa no Windows.
+    cursor::restore();
+    exit
 }

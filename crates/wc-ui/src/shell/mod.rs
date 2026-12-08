@@ -15,9 +15,10 @@ use wc_core::{
 };
 
 mod desktop;
+mod game_bar;
 mod navigation;
 
-use desktop::*;
+pub(crate) use desktop::*;
 
 use crate::{
     DesktopLink,
@@ -76,6 +77,8 @@ impl Shell {
         let activation = cx.observe_window_activation(window, |this, window, cx| {
             if window.is_window_active() && this.page == Page::Settings {
                 this.reload_settings(cx);
+                // A Game Bar pode ter sido mudada nas Configurações do Windows.
+                this.settings_page.update(cx, |_, cx| cx.notify());
             }
         });
 
@@ -86,6 +89,8 @@ impl Shell {
                 let _ = shell.update(cx, |this, cx| {
                     // Sem janela na tela, não há por que ler o controle.
                     this.controls_page.update(cx, |page, _| page.pause());
+                    this.settings_page
+                        .update(cx, |page, cx| page.stop_recording(cx));
                     this.minimize_to_tray(cx);
                 });
             }
@@ -156,6 +161,8 @@ impl Shell {
             // `Esc` deixa de chegar.
             window.focus(&self.focus, cx);
             self.controls_page.update(cx, |page, _| page.pause());
+            self.settings_page
+                .update(cx, |page, cx| page.stop_recording(cx));
             if page == Page::Settings {
                 self.settings_page.update(cx, |page, cx| page.open(cx));
             }
@@ -222,6 +229,7 @@ impl Render for Shell {
             .when(top_navigation, |root| {
                 root.child(self.render_top_nav(strings, colors, cx))
             })
+            .children(self.render_game_bar_notice(strings, colors, cx))
             .child(
                 div()
                     .flex_1()

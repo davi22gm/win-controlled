@@ -1,4 +1,4 @@
-//! Leitura ao vivo de um controle, sem enviar nada a ele.
+//! Leitura ao vivo de um controle e a vibração curta de resposta.
 //!
 //! Os compatíveis com Xbox são lidos pela interface XUSB do próprio aparelho,
 //! que separa os gatilhos e distingue dois controles iguais. Ela não é
@@ -7,7 +7,7 @@
 
 #![allow(unsafe_code)] // Só há APIs do Win32 para isso.
 
-use std::io;
+use std::{io, thread, time::Duration};
 
 use wc_core::input::{Input, LiveInput, Stick, fraction, hat};
 use windows::{
@@ -24,7 +24,9 @@ use windows::{
                 PHIDP_PREPARSED_DATA,
             },
         },
-        Foundation::{ERROR_IO_INCOMPLETE, ERROR_IO_PENDING, GENERIC_READ, GENERIC_WRITE, HANDLE},
+        Foundation::{
+            ERROR_BUSY, ERROR_IO_INCOMPLETE, ERROR_IO_PENDING, GENERIC_READ, GENERIC_WRITE, HANDLE,
+        },
         Storage::FileSystem::{
             CreateFileW, FILE_FLAG_OVERLAPPED, FILE_FLAGS_AND_ATTRIBUTES, FILE_SHARE_READ,
             FILE_SHARE_WRITE, OPEN_EXISTING, ReadFile,
@@ -40,6 +42,12 @@ use crate::controllers::Handle;
 const XUSB: GUID = GUID::from_u128(0xec87f1e3_c13b_4100_b5f7_8b84d54260cb);
 const XUSB_GET_INFORMATION: u32 = 0x8000_6000;
 const XUSB_GET_STATE: u32 = 0x8000_e00c;
+const XUSB_SET_STATE: u32 = 0x8000_a010;
+/// Marca, no comando, que os valores são dos motores.
+const XUSB_VIBRATION: u8 = 0x02;
+/// Um toque leve: só o motor menor, por um instante.
+const BUZZ_STRENGTH: u8 = 90;
+const BUZZ: Duration = Duration::from_millis(45);
 /// Maior que os dois formatos de estado.
 const XUSB_STATE_SIZE: usize = 29;
 
@@ -102,6 +110,7 @@ fn xusb_path(id: &str) -> Option<Vec<u16>> {
 struct Xbox {
     device: Handle,
     version: u16,
+    last: Input,
 }
 
 // SAFETY: o identificador pode ser usado de qualquer thread, e só uma por vez o
@@ -126,6 +135,13 @@ fn control(device: HANDLE, code: u32, input: &[u8], output: &mut [u8]) -> io::Re
     .map_err(io::Error::other)
 }
 
+fn is_busy_error(error: &io::Error) -> bool {
+    error
+        .get_ref()
+        .and_then(|error| error.downcast_ref::<windows::core::Error>())
+        .is_some_and(|error| error.code() == ERROR_BUSY.to_hresult())
+}
+
 /// `None` se o dispositivo não é um controle de Xbox.
 pub fn open_xbox(id: &str) -> Option<io::Result<Box<dyn LiveInput>>> {
     let path = xusb_path(id)?;
@@ -139,7 +155,12 @@ pub fn open_xbox(id: &str) -> Option<io::Result<Box<dyn LiveInput>>> {
             let mut information = [0; 12];
             control(device.0, XUSB_GET_INFORMATION, &[], &mut information)?;
             let version = u16::from_le_bytes([information[0], information[1]]);
-            Ok(Box::new(Xbox { device, version }) as Box<dyn LiveInput>)
+            let last = xbox_input(&[0; XUSB_STATE_SIZE], false);
+            Ok(Box::new(Xbox {
+                device,
+                version,
+                last,
+            }) as Box<dyn LiveInput>)
         }),
     )
 }
@@ -151,18 +172,52 @@ impl LiveInput for Xbox {
         let old = self.version == 0x0100;
         let request: &[u8] = if old { &[0] } else { &[0x01, 0x01, 0] };
         let mut state = [0; XUSB_STATE_SIZE];
-        control(self.device.0, XUSB_GET_STATE, request, &mut state)?;
-        Ok(xbox_input(&state, old))
+        match control(self.device.0, XUSB_GET_STATE, request, &mut state) {
+            Ok(()) => self.last = xbox_input(&state, old),
+            // Outro programa lendo o mesmo controle neste instante.
+            Err(error) if is_busy_error(&error) => {}
+            Err(error) => return Err(error),
+        }
+        Ok(self.last.clone())
     }
+}
+
+/// Uma vibração curta num controle de Xbox. Bloqueia enquanto vibra. Os demais
+/// controles não são suportados.
+pub fn buzz(id: &str) -> io::Result<()> {
+    let Some(path) = xusb_path(id) else {
+        return Ok(());
+    };
+    let device = open(
+        &path,
+        (GENERIC_READ | GENERIC_WRITE).0,
+        FILE_FLAGS_AND_ATTRIBUTES(0),
+    )?;
+    // Controle do aparelho, luzes, motor grande, motor pequeno e o que mudar.
+    let motors = |small| [0, 0, 0, small, XUSB_VIBRATION];
+    control(device.0, XUSB_SET_STATE, &motors(BUZZ_STRENGTH), &mut [])?;
+    thread::sleep(BUZZ);
+    control(device.0, XUSB_SET_STATE, &motors(0), &mut [])
 }
 
 fn xbox_input(state: &[u8; XUSB_STATE_SIZE], old: bool) -> Input {
     // Onde começam os botões em cada formato.
     let at = if old { 8 } else { 11 };
     let word = |offset: usize| [state[at + offset], state[at + offset + 1]];
-    let buttons = u16::from_le_bytes(word(0));
+    let axis = |offset| i16::from_le_bytes(word(offset));
+    gamepad_input(
+        u16::from_le_bytes(word(0)),
+        [state[at + 2], state[at + 3]],
+        [axis(4), axis(6), axis(8), axis(10)],
+    )
+}
+
+/// Os dados de um controle de Xbox como o Windows os numera: botões em bits,
+/// gatilhos e os quatro eixos.
+pub fn gamepad_input(buttons: u16, triggers: [u8; 2], axes: [i16; 4]) -> Input {
     let pressed = |mask: u16| buttons & mask != 0;
-    let axis = |offset| (f32::from(i16::from_le_bytes(word(offset))) / 32767.).max(-1.);
+    let axis = |value: i16| (f32::from(value) / 32767.).max(-1.);
+    let [left_x, left_y, right_x, right_y] = axes;
     Input {
         xbox: true,
         // A, B, X, Y, LB, RB, Back, Start, LS, RS e Guide.
@@ -174,17 +229,15 @@ fn xbox_input(state: &[u8; XUSB_STATE_SIZE], old: bool) -> Input {
         dpad: Some([0x0001, 0x0008, 0x0002, 0x0004].map(pressed)),
         sticks: vec![
             Stick {
-                x: axis(4),
-                y: axis(6),
+                x: axis(left_x),
+                y: axis(left_y),
             },
             Stick {
-                x: axis(8),
-                y: axis(10),
+                x: axis(right_x),
+                y: axis(right_y),
             },
         ],
-        triggers: [2, 3]
-            .map(|offset| f32::from(state[at + offset]) / 255.)
-            .to_vec(),
+        triggers: triggers.map(|value| f32::from(value) / 255.).to_vec(),
         axes: Vec::new(),
     }
 }

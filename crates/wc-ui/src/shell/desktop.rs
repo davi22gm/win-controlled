@@ -58,7 +58,7 @@ impl Shell {
 }
 
 /// O identificador da janela no Windows.
-pub(super) fn native_window(window: &Window) -> Option<WindowId> {
+pub(crate) fn native_window(window: &Window) -> Option<WindowId> {
     // `Window` tem um método próprio de mesmo nome, com outro propósito.
     match raw_window_handle::HasWindowHandle::window_handle(window) {
         Ok(handle) => match handle.as_raw() {
