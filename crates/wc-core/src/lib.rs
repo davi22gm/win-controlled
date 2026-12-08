@@ -14,6 +14,7 @@ pub mod log;
 pub mod pointer;
 pub mod preferences;
 pub mod profile;
+pub mod recent;
 pub mod tray;
 pub mod windows;
 

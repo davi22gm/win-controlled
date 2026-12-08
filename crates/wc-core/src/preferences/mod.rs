@@ -4,7 +4,7 @@ mod store;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{controller::Controller, hub::Shortcuts, profile::ControllerProfiles};
+use crate::{controller::Controller, hub::Shortcuts, profile::ControllerProfiles, recent::Recent};
 
 pub use store::{
     CONFIG_DIR_ENV, PreferencesWriter, StoreError, default_path, load, load_or_default, save,
@@ -99,6 +99,10 @@ pub struct Preferences {
     pub hide_game_bar_notice: bool,
     /// O máximo de colunas da grade de janelas no HUB.
     pub hub_columns: u8,
+    /// Mostrar as sugestões recentes no teclado virtual.
+    pub recent_suggestions: bool,
+    /// Palavras e combinações usadas no teclado virtual, a mais nova primeiro.
+    pub recents: Vec<Recent>,
     /// Os atalhos do HUB.
     pub shortcuts: Shortcuts,
     /// A última posição da janela; `None` até ela ser aberta pela primeira vez.
@@ -121,6 +125,8 @@ impl Default for Preferences {
             muted_vibration: Vec::new(),
             hide_game_bar_notice: false,
             hub_columns: crate::windows::DEFAULT_COLUMNS,
+            recent_suggestions: true,
+            recents: Vec::new(),
             shortcuts: Shortcuts::default(),
             window: None,
         }

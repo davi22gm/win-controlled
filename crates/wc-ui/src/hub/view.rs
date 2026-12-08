@@ -1,13 +1,15 @@
 //! O desenho do HUB, do teclado virtual e do cursor.
 
 use gpui::{
-    Context, Div, Entity, InteractiveElement as _, IntoElement, ParentElement as _, Render,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Window, div,
+    AnyElement, Context, Div, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
+    Render, ScrollHandle, StatefulInteractiveElement as _, Styled as _, Subscription, Window, div,
     prelude::FluentBuilder as _, px,
 };
 use wc_core::{
     hub::{PadButton, PadState, key_name},
     keyboard::{Key, Keyboard, ROWS},
+    recent::Recent,
+    windows::MARGIN,
 };
 
 use super::Hub;
@@ -96,6 +98,8 @@ impl HubView {
         // As teclas acesas e os botões apertados agora.
         flashed: Option<(usize, usize)>,
         pad: &PadState,
+        // A linha das sugestões, quando ligada e com algo guardado.
+        recents: Option<AnyElement>,
         strings: &'static Strings,
         colors: Palette,
     ) -> Div {
@@ -186,6 +190,7 @@ impl HubView {
             ("B", strings.hub_hint_close, [PadButton::B, PadButton::B]),
             ("X", strings.hub_hint_erase, [PadButton::X, PadButton::X]),
             ("Y", strings.hub_hint_shift, [PadButton::Y, PadButton::Y]),
+            ("Start", "Enter", [PadButton::Start, PadButton::Start]),
             (
                 "LB / RB",
                 strings.hub_hint_caret,
@@ -279,6 +284,7 @@ impl HubView {
             .border_color(colors.border)
             .bg(colors.surface)
             .child(preview)
+            .children(recents)
             .children(rows)
             .child(
                 div()
@@ -289,6 +295,52 @@ impl HubView {
                     .text_size(px(12.))
                     .children(hints),
             )
+    }
+}
+
+impl HubView {
+    /// As sugestões numa linha só, as mais recentes à esquerda, rolando com a
+    /// seleção.
+    fn recents(
+        &self,
+        items: &[Recent],
+        chosen: Option<usize>,
+        scroll: &ScrollHandle,
+        width: f32,
+        colors: Palette,
+    ) -> impl IntoElement + use<> {
+        let chips = items.iter().enumerate().map(|(at, item)| {
+            let hub = self.hub.clone();
+            let marked = chosen == Some(at);
+            div()
+                .id(("recent", at))
+                .flex_none()
+                .max_w(px(220.))
+                .h(px(30.))
+                .px(px(12.))
+                .flex()
+                .items_center()
+                .rounded_full()
+                .border_2()
+                .border_color(if marked { colors.accent } else { colors.border })
+                .bg(colors.raised)
+                .when(marked, |chip| {
+                    chip.bg(colors.accent).text_color(colors.on_accent)
+                })
+                .cursor_pointer()
+                .on_click(move |_, _, cx| {
+                    hub.update(cx, |hub, cx| hub.use_recent(at, cx));
+                })
+                .child(div().truncate().child(item.label()))
+        });
+        div()
+            .id("recents")
+            .w(px(width))
+            .flex()
+            .gap(px(GAP))
+            .overflow_x_scroll()
+            .track_scroll(scroll)
+            .children(chips)
     }
 }
 
@@ -344,15 +396,68 @@ impl Render for HubView {
                 ))
         });
         let tile = hub.tile;
+        let chip = hub.chip;
+        let preferences = Settings::preferences(cx);
+        // A mesma largura das fileiras de teclas.
+        let width = 15.5 * unit + 14. * GAP;
+        let recents =
+            (preferences.recent_suggestions && !preferences.recents.is_empty()).then(|| {
+                self.recents(&preferences.recents, chip, &hub.chips, width, colors)
+                    .into_any_element()
+            });
         // Só o HUB mostra as janelas; o teclado sozinho não.
         let windows = open.then(|| self.grid(&hub.grid, tile, strings, colors));
+        // As dicas da grade acendem com os botões.
+        let tips = (open && !hub.grid.windows.is_empty()).then(|| {
+            let tip = |name: &'static str, action: &'static str, on: bool| {
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .px(px(6.))
+                    .py(px(2.))
+                    .rounded(px(8.))
+                    .when(on, |tip| tip.bg(colors.accent).text_color(colors.on_accent))
+                    .child(
+                        div()
+                            .px(px(8.))
+                            .rounded(px(6.))
+                            .border_1()
+                            .border_color(if on { colors.on_accent } else { colors.border })
+                            .child(name),
+                    )
+                    .child(action)
+            };
+            let focused = tile.is_some() && hub.menu.is_none();
+            div()
+                .flex()
+                .flex_none()
+                .gap(px(12.))
+                .px(px(MARGIN))
+                .text_size(px(12.))
+                .child(tip(
+                    "A",
+                    strings.hub_tip_open,
+                    focused && pad.holds(PadButton::A),
+                ))
+                .child(tip(
+                    "X",
+                    strings.hub_tip_more,
+                    focused && pad.holds(PadButton::X),
+                ))
+        });
+        let popup = hub
+            .menu
+            .as_ref()
+            .map(|menu| self.menu(menu, strings, colors));
         let board = keyboard.map(|keyboard| {
             self.keyboard(
                 &keyboard,
-                option.is_none() && tile.is_none(),
+                option.is_none() && tile.is_none() && chip.is_none(),
                 unit,
                 flashed,
                 &pad,
+                recents,
                 strings,
                 colors,
             )
@@ -370,6 +475,7 @@ impl Render for HubView {
             .when(open, |root| root.bg(colors.background.opacity(0.82)))
             .child(div().flex_none().children(options))
             // A grade ocupa o que sobra entre as opções e o teclado.
+            .children(tips)
             .child(div().flex_1().min_h_0().children(windows))
             .child(
                 div()
@@ -379,5 +485,6 @@ impl Render for HubView {
                     .pb(px(18.))
                     .children(board),
             )
+            .children(popup)
     }
 }

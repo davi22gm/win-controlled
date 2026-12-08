@@ -109,6 +109,11 @@ impl Hub {
                     self.option = Some(0);
                 }
             }
+            // O popup de uma janela que fechou não tem mais sentido.
+            let open = |id| windows.iter().any(|window| window.id == id);
+            if self.menu.as_ref().is_some_and(|menu| !open(menu.window)) {
+                self.menu = None;
+            }
             self.grid.windows = windows;
             cx.notify();
         }

@@ -35,6 +35,10 @@ pub trait Windows: Send + Sync {
     fn thumbnail(&self, id: isize, width: u32, height: u32) -> Option<Thumbnail>;
     /// Traz a janela para a frente.
     fn activate(&self, id: isize);
+    /// Pede à janela que feche, como o X dela: o programa pode perguntar se salva.
+    fn close(&self, id: isize);
+    /// Encerra à força o programa dono da janela. O que não foi salvo se perde.
+    fn kill(&self, id: isize);
 }
 
 /// Quantas colunas cabem numa tela desta largura, até `max`; sempre ao menos uma.
@@ -58,6 +62,8 @@ pub enum Reached {
     /// Saiu por cima da primeira linha ou por baixo da última.
     Above,
     Below,
+    /// Passou da última coluna à direita.
+    Beside,
 }
 
 /// Um passo a partir de `index`, numa grade de `count` cartões.
@@ -67,7 +73,10 @@ pub fn step(index: usize, count: usize, columns: usize, step: Step) -> Reached {
     let index = index.min(last);
     Reached::Tile(match step {
         Step::Left => index.saturating_sub(1),
-        Step::Right => (index + 1).min(last),
+        Step::Right if index == last || (index + 1).is_multiple_of(columns) => {
+            return Reached::Beside;
+        }
+        Step::Right => index + 1,
         Step::Up if index < columns => return Reached::Above,
         Step::Up => index - columns,
         Step::Down if index + columns <= last => index + columns,
@@ -97,7 +106,9 @@ mod tests {
         assert_eq!(step(1, 5, 3, Step::Down), Reached::Tile(4));
         assert_eq!(step(2, 5, 3, Step::Down), Reached::Tile(4));
         assert_eq!(step(4, 5, 3, Step::Down), Reached::Below);
-        assert_eq!(step(4, 5, 3, Step::Right), Reached::Tile(4));
+        assert_eq!(step(4, 5, 3, Step::Right), Reached::Beside);
+        assert_eq!(step(2, 5, 3, Step::Right), Reached::Beside);
+        assert_eq!(step(0, 5, 3, Step::Right), Reached::Tile(1));
         assert_eq!(step(3, 5, 3, Step::Left), Reached::Tile(2));
         // A seleção de uma janela que fechou volta para a grade.
         assert_eq!(step(9, 2, 3, Step::Left), Reached::Tile(0));

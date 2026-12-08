@@ -2,6 +2,7 @@
 //! cursor. As janelas só desenham o estado daqui.
 
 mod grid;
+mod menu;
 mod view;
 
 use std::{
@@ -12,13 +13,14 @@ use std::{
 
 use async_channel::Receiver;
 use gpui::{
-    App, AppContext as _, Bounds, Context, Entity, EventEmitter, Global, Subscription, Task,
-    WindowBackgroundAppearance, WindowBounds, WindowHandle, WindowKind, WindowOptions, point, px,
-    size,
+    App, AppContext as _, Bounds, Context, Entity, EventEmitter, Global, ScrollHandle,
+    Subscription, Task, WindowBackgroundAppearance, WindowBounds, WindowHandle, WindowKind,
+    WindowOptions, point, px, size,
 };
 use wc_core::{
     hub::{Binding, Chord, HubAction, HubInput, HubSystem, PadButton, PadState, Screen},
     keyboard::{Key, Keyboard, Output, position},
+    recent::worth_keeping,
     windows::{Reached, Step, Windows, columns, step},
 };
 
@@ -35,7 +37,7 @@ const FLASH: Duration = Duration::from_millis(140);
 /// Quanto o analógico esquerdo precisa sair do centro para navegar.
 const NAVIGATE: f32 = 0.55;
 /// Altura do teclado quando ele abre sem o HUB.
-const DOCK_HEIGHT: f32 = 490.;
+const DOCK_HEIGHT: f32 = 534.;
 
 /// Os botões das opções no alto do HUB.
 const OPTIONS: usize = 4;
@@ -72,6 +74,13 @@ pub struct Hub {
     grid: grid::Grid,
     /// A janela marcada na grade.
     tile: Option<usize>,
+    /// Start está apertado sozinho: ao soltar, vale um Enter.
+    enter_armed: bool,
+    /// O popup de opções de uma janela.
+    menu: Option<menu::WindowMenu>,
+    /// A sugestão marcada, acima do teclado.
+    chip: Option<usize>,
+    chips: ScrollHandle,
     pad: PadState,
     pad_chord: Chord<PadButton>,
     key_chord: Chord<u16>,
@@ -120,6 +129,10 @@ impl Hub {
                 windows,
                 grid: grid::Grid::default(),
                 tile: None,
+                enter_armed: false,
+                menu: None,
+                chip: None,
+                chips: ScrollHandle::new(),
                 pad: PadState::default(),
                 pad_chord: Chord::default(),
                 key_chord: Chord::default(),
@@ -179,6 +192,8 @@ impl Hub {
                     // Esc sempre sai: da gravação ou do HUB.
                     if self.recording.is_some() {
                         self.record(None, cx);
+                    } else if self.menu.is_some() {
+                        self.close_menu(cx);
                     } else {
                         self.close(cx);
                     }
@@ -218,6 +233,7 @@ impl Hub {
                         }
                     }
                 }
+                self.sync_enter(&before, cx);
                 self.sync_clicks();
                 self.sync_ticking(cx);
                 // As dicas do teclado acendem com os botões.
@@ -225,6 +241,16 @@ impl Hub {
                     cx.notify();
                 }
             }
+        }
+    }
+
+    /// Start dá Enter no teclado virtual. Vale ao soltar, porque Start também
+    /// faz parte de atalhos como Select + Start.
+    fn sync_enter(&mut self, before: &PadState, cx: &mut Context<Self>) {
+        let (armed, enter) = start_press(self.enter_armed, before, &self.pad);
+        self.enter_armed = armed;
+        if enter && self.keyboard.is_some() && self.menu.is_none() && self.recording.is_none() {
+            self.shortcut_key(0x0d, cx);
         }
     }
 
@@ -280,8 +306,22 @@ impl Hub {
         }
     }
 
+    /// Guarda a palavra que ficou por terminar quando o teclado fecha.
+    fn keep_last_word(&self, cx: &mut Context<Self>) {
+        let word = self
+            .keyboard
+            .as_ref()
+            .and_then(|keyboard| worth_keeping(&keyboard.typed, &Output::Close));
+        if let Some(word) = word {
+            Settings::remember(word, cx);
+        }
+    }
+
     fn toggle_keyboard(&mut self, cx: &mut Context<Self>) {
+        self.keep_last_word(cx);
+        self.chip = None;
         if self.keyboard.take().is_none() {
+            self.chips.scroll_to_item(0);
             self.keyboard = Some(Keyboard::new());
             self.option = None;
             self.tile = None;
@@ -302,6 +342,9 @@ impl Hub {
         self.open = false;
         self.tile = None;
         self.grid.clear(cx);
+        self.menu = None;
+        self.keep_last_word(cx);
+        self.chip = None;
         self.keyboard = None;
         self.repeating = None;
         self.refresh(cx);
@@ -310,6 +353,19 @@ impl Hub {
     /// Um botão que acabou de ser apertado, com o HUB ou o teclado na tela.
     fn pressed(&mut self, button: PadButton, cx: &mut Context<Self>) {
         if !self.showing() {
+            return;
+        }
+        // Com o popup aberto, só ele responde.
+        if self.menu.is_some() && !matches!(button, PadButton::Up | PadButton::Down) {
+            match button {
+                PadButton::A => self.choose_menu(None, cx),
+                PadButton::B => self.close_menu(cx),
+                _ => {}
+            }
+            return;
+        }
+        if button == PadButton::X && self.tile.is_some() {
+            self.open_menu(cx);
             return;
         }
         if let Some(held) = self.held_of(button) {
@@ -321,6 +377,11 @@ impl Hub {
             PadButton::A => match (self.option, self.tile) {
                 (Some(option), _) => self.choose(option, cx),
                 (None, Some(tile)) => self.switch_to(tile, cx),
+                (None, None) if self.chip.is_some() => {
+                    if let Some(chip) = self.chip {
+                        self.use_recent(chip, cx);
+                    }
+                }
                 (None, None) => {
                     if let Some(keyboard) = &mut self.keyboard {
                         let at = (keyboard.row, keyboard.column);
@@ -351,12 +412,16 @@ impl Hub {
     }
 
     fn held_of(&self, button: PadButton) -> Option<Held> {
+        if self.menu.is_some() && !matches!(button, PadButton::Up | PadButton::Down) {
+            return None;
+        }
         Some(match button {
             PadButton::Up => Held::Move(Direction::Up),
             PadButton::Down => Held::Move(Direction::Down),
             PadButton::Left => Held::Move(Direction::Left),
             PadButton::Right => Held::Move(Direction::Right),
-            PadButton::X if self.keyboard.is_some() => Held::Erase,
+            // Na grade, X abre as opções da janela.
+            PadButton::X if self.keyboard.is_some() && self.tile.is_none() => Held::Erase,
             PadButton::LB if self.keyboard.is_some() => Held::CaretLeft,
             PadButton::RB if self.keyboard.is_some() => Held::CaretRight,
             _ => return None,
@@ -395,7 +460,7 @@ impl Hub {
 
     fn repeat(&mut self, held: Held, cx: &mut Context<Self>) {
         match held {
-            Held::Move(direction) => self.navigate(direction),
+            Held::Move(direction) => self.navigate(direction, cx),
             Held::Erase => self.shortcut_key(0x08, cx),
             Held::CaretLeft => self.shortcut_key(0x25, cx),
             Held::CaretRight => self.shortcut_key(0x27, cx),
@@ -442,8 +507,13 @@ impl Hub {
     }
 
     /// De cima para baixo: as opções, a grade de janelas e o teclado.
-    fn navigate(&mut self, direction: Direction) {
+    fn navigate(&mut self, direction: Direction, cx: &App) {
+        if let Some(menu) = &mut self.menu {
+            menu.step(direction);
+            return;
+        }
         let count = self.grid.windows.len();
+        let suggestions = suggestions(cx);
         if let Some(option) = self.option {
             match direction {
                 // À esquerda da primeira opção estão as janelas.
@@ -475,6 +545,27 @@ impl Hub {
                 }
                 Reached::Below if self.keyboard.is_some() => self.tile = None,
                 Reached::Below => {}
+                // À direita da última coluna estão as opções do HUB.
+                Reached::Beside => {
+                    self.tile = None;
+                    self.option = Some(0);
+                }
+            }
+        } else if let Some(chip) = self.chip {
+            match direction {
+                Direction::Left => self.chip = Some(chip.saturating_sub(1)),
+                Direction::Right => {
+                    self.chip = Some((chip + 1).min(suggestions.saturating_sub(1)));
+                }
+                Direction::Down => self.chip = None,
+                Direction::Up if self.open => {
+                    self.chip = None;
+                    match count.checked_sub(1) {
+                        Some(last) => self.tile = Some(last),
+                        None => self.option = Some(0),
+                    }
+                }
+                Direction::Up => {}
             }
         } else if let Some(keyboard) = &mut self.keyboard {
             match direction {
@@ -484,21 +575,51 @@ impl Hub {
                     keyboard.vertical(true);
                 }
                 Direction::Up => {
-                    // Acima da primeira linha vem a grade ou as opções.
-                    if !keyboard.vertical(false) && self.open {
-                        match count.checked_sub(1) {
-                            Some(last) => self.tile = Some(last),
-                            None => self.option = Some(0),
+                    // Acima da primeira linha vêm as sugestões, a grade e as
+                    // opções.
+                    if !keyboard.vertical(false) {
+                        if suggestions > 0 {
+                            self.chip = Some(0);
+                        } else if self.open {
+                            match count.checked_sub(1) {
+                                Some(last) => self.tile = Some(last),
+                                None => self.option = Some(0),
+                            }
                         }
                     }
                 }
             }
+        }
+        if let Some(chip) = self.chip {
+            self.chips.scroll_to_item(chip);
         }
         if let Some(tile) = self.tile {
             self.grid
                 .scroll
                 .scroll_to_item(tile / self.grid.columns.max(1));
         }
+    }
+
+    /// Repete uma sugestão; ela passa a ser a mais recente.
+    fn use_recent(&mut self, at: usize, cx: &mut Context<Self>) {
+        let Some(item) = Settings::preferences(cx).recents.get(at).cloned() else {
+            return;
+        };
+        for output in item.outputs() {
+            if let Some(keyboard) = &mut self.keyboard {
+                keyboard.typed.apply(&output);
+            }
+            match output {
+                Output::Char(letter) => self.system.type_char(letter),
+                Output::Tap { key, modifiers } => self.system.tap(key, &modifiers),
+                Output::Close | Output::Nothing => {}
+            }
+        }
+        Settings::remember(item, cx);
+        self.chip = self.chip.map(|_| 0);
+        self.chips.scroll_to_item(0);
+        self.buzz(cx);
+        cx.notify();
     }
 
     /// Uma das opções do alto: teclado, cursor, configurações ou fechar.
@@ -520,6 +641,7 @@ impl Hub {
             (keyboard.row, keyboard.column) = (row, column);
             self.option = None;
             self.tile = None;
+            self.chip = None;
             let output = keyboard.activate(key);
             self.flash((row, column), cx);
             self.output(output, cx);
@@ -527,6 +649,15 @@ impl Hub {
     }
 
     fn output(&mut self, output: Output, cx: &mut Context<Self>) {
+        // O fechamento guarda a palavra pelo próprio `toggle_keyboard`.
+        let keep = self
+            .keyboard
+            .as_ref()
+            .filter(|_| output != Output::Close)
+            .and_then(|keyboard| worth_keeping(&keyboard.typed, &output));
+        if let Some(item) = keep {
+            Settings::remember(item, cx);
+        }
         if let Some(keyboard) = &mut self.keyboard {
             keyboard.typed.apply(&output);
         }
@@ -587,6 +718,31 @@ impl Hub {
             }
             (None, _) => self.repeating = None,
         }
+    }
+}
+
+/// Acompanha o Start: se continua valendo como Enter e se acabou de ser solto
+/// valendo. Com Select ou Guide no meio, era um atalho.
+fn start_press(armed: bool, before: &PadState, now: &PadState) -> (bool, bool) {
+    let combined = now.holds(PadButton::Select) || now.holds(PadButton::Guide);
+    let held = now.holds(PadButton::Start);
+    if !before.holds(PadButton::Start) {
+        return (held && !combined, false);
+    }
+    if held {
+        (armed && !combined, false)
+    } else {
+        (false, armed && !combined)
+    }
+}
+
+/// Quantas sugestões há para mostrar.
+fn suggestions(cx: &App) -> usize {
+    let preferences = Settings::preferences(cx);
+    if preferences.recent_suggestions {
+        preferences.recents.len()
+    } else {
+        0
     }
 }
 
@@ -679,6 +835,28 @@ fn overlay_options(area: Screen) -> WindowOptions {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn start_is_enter_only_when_pressed_alone() {
+        let pad = |held: &[PadButton]| PadState {
+            held: held.to_vec(),
+            ..PadState::default()
+        };
+        let (start, select) = (PadButton::Start, PadButton::Select);
+        let run = |steps: &[&[PadButton]]| {
+            let (mut armed, mut before, mut enters) = (false, pad(&[]), 0);
+            for &held in steps {
+                let now = pad(held);
+                let (next, enter) = start_press(armed, &before, &now);
+                (armed, before) = (next, now);
+                enters += usize::from(enter);
+            }
+            enters
+        };
+        assert_eq!(run(&[&[start], &[]]), 1);
+        assert_eq!(run(&[&[start], &[start, select], &[start], &[]]), 0);
+        assert_eq!(run(&[&[select], &[select, start], &[select], &[]]), 0);
+    }
 
     #[test]
     fn a_trigger_clicks_unless_it_is_part_of_a_shortcut() {

@@ -76,7 +76,11 @@ pub fn encode_settings(preferences: &Preferences) -> io::Result<String> {
     encode(&SettingsFile {
         win_controlled: "settings".into(),
         version: VERSION,
-        preferences: preferences.clone(),
+        // O que foi digitado não vai no arquivo: pode haver algo sigiloso.
+        preferences: Preferences {
+            recents: Vec::new(),
+            ..preferences.clone()
+        },
     })
 }
 
@@ -97,6 +101,7 @@ pub fn merge_settings(current: &Preferences, imported: Preferences) -> Preferenc
     }
     Preferences {
         window: current.window,
+        recents: current.recents.clone(),
         last_page: current.last_page,
         silenced_controllers: silenced,
         controller_profiles: imported
@@ -127,6 +132,14 @@ mod tests {
         };
         let settings = encode_settings(&preferences).unwrap();
         assert_eq!(decode_settings(&settings).unwrap(), preferences);
+        let typed = Preferences {
+            recents: vec![crate::recent::Recent {
+                text: "segredo".into(),
+                ..Default::default()
+            }],
+            ..preferences.clone()
+        };
+        assert!(!encode_settings(&typed).unwrap().contains("segredo"));
 
         assert!(decode_profiles(&settings).is_err());
         assert!(decode_settings(&exported).is_err());

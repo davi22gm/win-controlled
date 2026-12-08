@@ -71,8 +71,12 @@ cargo run -p wc-app --example make_icon
   HUB ou o teclado estão abertos, o teclado físico fica retido (Esc fecha).
 - As opções do HUB são teclado, cursor, Configurações (abre o app) e fechar.
 - O HUB mostra as janelas abertas numa grade, como o Alt+Tab, com miniaturas; A
-  ou um clique leva à janela. O máximo de colunas (padrão 3) fica em
+  ou um clique leva à janela; X abre as opções (abrir, fechar ou finalizar a
+  tarefa, com confirmação). O máximo de colunas (padrão 3) fica em
   Configurações › Hub.
+- Start dá Enter no teclado virtual, que oferece até 25 sugestões recentes (palavras e combinações),
+  com opção em Configurações › Hub. Ficam no `settings.toml`, sem criptografia, e
+  não entram no backup.
 - Em Configurações › Atalhos, um interruptor para a opção do Windows que abre a
   Xbox Game Bar pelo botão do controle. Enquanto ligada, um aviso discreto no
   topo oferece desativá-la ou desconsiderar.

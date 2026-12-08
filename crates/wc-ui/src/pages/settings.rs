@@ -105,7 +105,12 @@ impl Section {
                 strings.game_bar_title,
                 strings.game_bar_body,
             ],
-            Self::Hub => vec![strings.hub_columns_title, strings.hub_columns_body],
+            Self::Hub => vec![
+                strings.hub_columns_title,
+                strings.hub_columns_body,
+                strings.recents_title,
+                strings.recents_body,
+            ],
         }
     }
 }
@@ -195,6 +200,7 @@ pub struct SettingsPage {
     autostart_flips: Flips,
     minimized_flips: Flips,
     tray_flips: Flips,
+    recents_flips: Flips,
     game_bar_flips: Flips,
     /// A última mudança da Game Bar falhou.
     game_bar_failed: bool,
@@ -229,6 +235,7 @@ impl SettingsPage {
             autostart_flips: Flips::default(),
             minimized_flips: Flips::default(),
             tray_flips: Flips::default(),
+            recents_flips: Flips::default(),
             game_bar_flips: Flips::default(),
             game_bar_failed: false,
             choosing_close: false,
@@ -283,6 +290,7 @@ impl SettingsPage {
         self.autostart_flips.animate = false;
         self.minimized_flips.animate = false;
         self.tray_flips.animate = false;
+        self.recents_flips.animate = false;
         self.game_bar_flips.animate = false;
         self.close_menu(cx);
         let state = AutostartState::read(self.autostart.as_ref());
@@ -507,6 +515,58 @@ impl SettingsPage {
                 colors,
                 control,
             ))
+            .child(self.render_recents(strings, colors, cx))
+    }
+
+    fn render_recents(
+        &self,
+        strings: &'static Strings,
+        colors: Palette,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let preferences = Settings::preferences(cx);
+        let (on, empty) = (
+            preferences.recent_suggestions,
+            preferences.recents.is_empty(),
+        );
+        let clear = button(
+            "recents-clear",
+            strings.recents_clear,
+            ButtonStyle::Secondary,
+            !empty,
+            colors,
+            cx.listener(|_, _, _, cx| {
+                Settings::clear_recents(cx);
+                cx.notify();
+            }),
+        );
+        let toggle = switch(
+            "recents-switch",
+            on,
+            true,
+            self.recents_flips.animation(),
+            colors,
+            cx.listener(move |this, _, _, cx| {
+                this.recents_flips.flip();
+                Settings::set_recent_suggestions(!on, cx);
+                cx.notify();
+            }),
+        );
+        setting_row(
+            strings.recents_title,
+            strings.recents_body,
+            None,
+            &self.query(cx),
+            &[],
+            colors,
+            div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(px(12.))
+                .child(clear)
+                .child(toggle),
+        )
     }
 
     fn set_game_bar(&mut self, on: bool, cx: &mut Context<Self>) {

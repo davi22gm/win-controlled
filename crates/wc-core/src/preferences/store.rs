@@ -310,6 +310,11 @@ mod tests {
             muted_vibration: vec!["pad".into()],
             hide_game_bar_notice: true,
             hub_columns: 2,
+            recent_suggestions: false,
+            recents: vec![crate::recent::Recent {
+                text: "ola".into(),
+                ..Default::default()
+            }],
             shortcuts: {
                 let mut shortcuts = crate::hub::Shortcuts::default();
                 shortcuts.hub.primary = Default::default();

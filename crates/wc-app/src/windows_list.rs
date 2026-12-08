@@ -7,7 +7,7 @@ use std::{ffi::c_void, path::Path};
 use wc_core::windows::{OpenWindow, Thumbnail, Windows};
 use windows::{
     Win32::{
-        Foundation::{CloseHandle, HWND, LPARAM, RECT},
+        Foundation::{CloseHandle, HWND, LPARAM, RECT, WPARAM},
         Graphics::{
             Dwm::{DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute},
             Gdi::{
@@ -18,8 +18,8 @@ use windows::{
         },
         Storage::Xps::{PRINT_WINDOW_FLAGS, PrintWindow},
         System::Threading::{
-            OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
-            QueryFullProcessImageNameW,
+            OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE,
+            QueryFullProcessImageNameW, TerminateProcess,
         },
         UI::{
             Input::KeyboardAndMouse::{
@@ -27,10 +27,10 @@ use windows::{
                 SendInput, VIRTUAL_KEY,
             },
             WindowsAndMessaging::{
-                EnumWindows, GW_OWNER, GWL_EXSTYLE, GetWindow, GetWindowLongPtrW, GetWindowRect,
-                GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible,
-                SW_RESTORE, SetForegroundWindow, ShowWindowAsync, WS_EX_APPWINDOW,
-                WS_EX_TOOLWINDOW,
+                EnumChildWindows, EnumWindows, GW_OWNER, GWL_EXSTYLE, GetWindow, GetWindowLongPtrW,
+                GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindow,
+                IsWindowVisible, PostMessageW, SW_RESTORE, SetForegroundWindow, ShowWindowAsync,
+                WM_CLOSE, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
             },
         },
     },
@@ -119,6 +119,40 @@ fn program(process: u32) -> Option<String> {
     Path::new(&path)
         .file_stem()
         .map(|name| name.to_string_lossy().into_owned())
+}
+
+/// A moldura que o Windows põe em volta dos apps da Loja.
+const FRAME_HOST: &str = "ApplicationFrameHost";
+
+/// O processo a encerrar para a janela `window`. Nos apps da Loja a janela é de
+/// um processo do Windows, comum a todos eles; o do app é o de uma janela filha.
+/// `None` quando não dá para saber, para não encerrar o processo errado.
+fn owner_process(window: HWND) -> Option<u32> {
+    let mut process = 0;
+    // SAFETY: o ponteiro vale durante a chamada.
+    unsafe { GetWindowThreadProcessId(window, Some(&mut process)) };
+    if process == 0 || process == std::process::id() {
+        return None;
+    }
+    if program(process).as_deref() != Some(FRAME_HOST) {
+        return Some(process);
+    }
+    let mut children: Vec<isize> = Vec::new();
+    // SAFETY: o vetor vive durante a enumeração, que é síncrona. O retorno não
+    // indica falha.
+    let _ = unsafe {
+        EnumChildWindows(
+            Some(window),
+            Some(collect),
+            LPARAM((&raw mut children) as isize),
+        )
+    };
+    children.into_iter().find_map(|child| {
+        let mut other = 0;
+        // SAFETY: como acima.
+        unsafe { GetWindowThreadProcessId(handle(child), Some(&mut other)) };
+        (other != 0 && other != process).then_some(other)
+    })
 }
 
 /// O maior tamanho com a proporção de `width` x `height` que cabe no limite.
@@ -234,6 +268,33 @@ impl Windows for WindowsList {
                 height: small_height as u32,
                 pixels,
             })
+        }
+    }
+
+    fn close(&self, id: isize) {
+        // SAFETY: só envia o pedido; uma janela que já fechou devolve falha.
+        let sent = unsafe { PostMessageW(Some(handle(id)), WM_CLOSE, WPARAM(0), LPARAM(0)) };
+        if let Err(error) = sent {
+            wc_core::log!("não foi possível fechar a janela: {error}");
+        }
+    }
+
+    fn kill(&self, id: isize) {
+        let Some(process) = owner_process(handle(id)) else {
+            wc_core::log!("o programa desta janela não pôde ser identificado");
+            return;
+        };
+        // SAFETY: o identificador é fechado logo depois.
+        let ended = unsafe {
+            OpenProcess(PROCESS_TERMINATE, false, process).and_then(|opened| {
+                let ended = TerminateProcess(opened, 1);
+                let _ = CloseHandle(opened);
+                ended
+            })
+        };
+        if let Err(error) = ended {
+            // Um programa de administrador não pode ser encerrado daqui.
+            wc_core::log!("não foi possível finalizar o programa: {error}");
         }
     }
 

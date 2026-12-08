@@ -8,6 +8,7 @@ use wc_core::{
     hub::{Binding, HubAction},
     preferences::PreferencesWriter,
     profile::ControllerProfiles,
+    recent::{Recent, remember},
     windows::MAX_COLUMNS,
 };
 
@@ -147,6 +148,26 @@ impl Settings {
         Self::update(cx, |preferences| {
             preferences.hub_columns = columns.clamp(1, MAX_COLUMNS);
         });
+    }
+
+    pub fn remember(item: Recent, cx: &mut App) {
+        if Self::preferences(cx).recent_suggestions {
+            Self::update(cx, |preferences| remember(&mut preferences.recents, item));
+        }
+    }
+
+    /// Desligar também apaga o que estava guardado.
+    pub fn set_recent_suggestions(on: bool, cx: &mut App) {
+        Self::update(cx, |preferences| {
+            preferences.recent_suggestions = on;
+            if !on {
+                preferences.recents.clear();
+            }
+        });
+    }
+
+    pub fn clear_recents(cx: &mut App) {
+        Self::update(cx, |preferences| preferences.recents.clear());
     }
 
     pub fn set_close_behavior(behavior: CloseBehavior, cx: &mut App) {
