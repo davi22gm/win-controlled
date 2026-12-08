@@ -1,19 +1,18 @@
 //! A configuração do controle escolhido: o perfil, as faixas e o salvamento.
 
-use gpui::{
-    Context, Div, ParentElement as _, Styled as _, Window, div, prelude::FluentBuilder as _, px,
-};
+use gpui::{Context, Div, IntoElement, ParentElement as _, Styled as _, Window, div, px};
 use wc_core::{
     Controller,
-    profile::{Config, ControllerProfiles, Part},
+    input::Stick,
+    profile::{Config, ControllerProfiles, Part, Range},
 };
 
-use super::ControlsPage;
+use super::{ControlsPage, live};
 use crate::{
     assets::IconName,
     components::{
-        ButtonStyle, Tooltip, button, icon_button, menu, menu_item, popover, range_bar, select,
-        slider,
+        ButtonStyle, Tooltip, button, icon, icon_button, menu, menu_item, popover, range_bar,
+        select,
     },
     i18n::Strings,
     settings::Settings,
@@ -68,9 +67,39 @@ impl ControlsPage {
         cx: &mut Context<Self>,
     ) {
         let mut profiles = Settings::profiles(id, cx);
+        let (selected, current) = (profiles.selected, profiles.current().clone());
         change(&mut profiles);
+        // Outro perfil em uso desfaz o que não foi salvo; mudar de posição ou de
+        // nome, não.
+        let same = *profiles.current() == current
+            || (profiles.selected == selected && profiles.current().config == current.config);
+        if !same {
+            self.drafts.remove(id);
+            self.applied.remove(id);
+        }
         Settings::set_profiles(profiles, cx);
         self.profile_menu = false;
+        cx.notify();
+    }
+
+    /// Se o que está na tela ainda não foi aplicado nem salvo.
+    fn is_pending(&self, id: &str, cx: &Context<Self>) -> bool {
+        let in_use = self
+            .applied
+            .get(id)
+            .copied()
+            .unwrap_or_else(|| Settings::profiles(id, cx).current().config);
+        self.config(id, cx) != in_use
+    }
+
+    /// Passa a usar o que está na tela, sem salvar.
+    fn apply(&mut self, id: &str, cx: &mut Context<Self>) {
+        let config = self.config(id, cx);
+        if config == Settings::profiles(id, cx).current().config {
+            self.applied.remove(id);
+        } else {
+            self.applied.insert(id.to_string(), config);
+        }
         cx.notify();
     }
 
@@ -96,7 +125,10 @@ impl ControlsPage {
     }
 
     fn save(&mut self, id: &str, cx: &mut Context<Self>) {
-        if let Some(config) = self.drafts.remove(id) {
+        let draft = self.drafts.remove(id);
+        // Salvar o que está na tela substitui o que só estava aplicado.
+        self.applied.remove(id);
+        if let Some(config) = draft {
             self.change_profiles(
                 id,
                 |all| {
@@ -108,52 +140,151 @@ impl ControlsPage {
                 cx,
             );
         }
-    }
-
-    fn cancel(&mut self, id: &str, cx: &mut Context<Self>) {
-        self.drafts.remove(id);
         cx.notify();
     }
 
-    pub(super) fn render_config(
+    /// Volta ao que está salvo, inclusive o que já tinha sido aplicado.
+    fn cancel(&mut self, id: &str, cx: &mut Context<Self>) {
+        self.drafts.remove(id);
+        self.applied.remove(id);
+        cx.notify();
+    }
+
+    /// O aviso sobre o controle escolhido, flutuando no canto: no meio do
+    /// formulário, ele o empurrava enquanto o usuário arrastava um ponto.
+    pub(super) fn render_banner(
         &self,
-        controller: &Controller,
+        id: &str,
+        strings: &'static Strings,
+        colors: Palette,
+        cx: &Context<Self>,
+    ) -> Option<Div> {
+        let pending = self.is_pending(id, cx);
+        let (color, text) = if self.refused.as_deref() == Some(id) {
+            (colors.warning, strings.controls_silence_error)
+        } else if pending && self.drafts.contains_key(id) {
+            (colors.warning, strings.config_unsaved)
+        } else if !pending && self.applied.contains_key(id) {
+            (colors.accent, strings.config_applied)
+        } else {
+            return None;
+        };
+        let banner = div()
+            .absolute()
+            .top(px(18.))
+            .right(px(28.))
+            .max_w(px(400.))
+            .flex()
+            .items_center()
+            .gap(px(10.))
+            .px(px(14.))
+            .py(px(9.))
+            .rounded(px(10.))
+            .border_1()
+            .border_color(color)
+            .bg(colors.raised)
+            .shadow_md()
+            .text_size(px(12.))
+            .child(icon(IconName::Warning, 15., color).flex_none())
+            .child(div().min_w_0().child(text));
+        Some(banner)
+    }
+
+    /// Os analógicos: o desenho de cada um com a barra em pé da zona morta e do
+    /// alcance do lado de fora. `raw` é a posição lida do aparelho.
+    pub(super) fn render_sticks(
+        &self,
+        id: &str,
+        raw: &[Stick],
         strings: &'static Strings,
         colors: Palette,
         cx: &mut Context<Self>,
-    ) -> Div {
-        let id = controller.id.as_str();
+    ) -> Vec<Div> {
         let config = self.config(id, cx);
-
-        let rows = [Part::LeftStick, Part::RightStick].map(|part| {
-            let name = match part {
-                Part::LeftStick => strings.test_left_stick,
-                _ => strings.test_right_stick,
-            };
-            let (low, high) = (strings.config_dead_zone, strings.config_reach);
-            let range = config.range(part);
-            let low = self.range_row(id, part, false, low, range.min, colors, cx);
-            let high = self.range_row(id, part, true, high, range.max, colors, cx);
-            div()
-                .flex()
-                .flex_col()
-                .child(div().text_size(px(12.5)).child(name))
-                .child(low)
-                .child(high)
-        });
-
-        div()
-            .flex()
-            .flex_col()
-            .gap(px(10.))
-            .max_w(px(460.))
-            .children(rows)
-            .child(
+        [Part::LeftStick, Part::RightStick]
+            .into_iter()
+            .zip(raw)
+            .map(|(part, &position)| {
+                let name = match part {
+                    Part::LeftStick => strings.test_left_stick,
+                    _ => strings.test_right_stick,
+                };
+                let range = config.range(part);
+                // A barra mostra a distância do centro, antes dos ajustes.
+                let distance = position.x.hypot(position.y).min(1.);
+                let bar = div()
+                    .h(px(live::STICK))
+                    .child(self.range_control(id, part, true, distance, range, colors, cx));
+                let adjusted = Config::apply_stick(range, position);
+                let drawing = live::stick(name, adjusted, range, colors);
+                let row = div().flex().items_start().gap(px(6.));
+                let row = if part == Part::LeftStick {
+                    row.child(bar).child(drawing)
+                } else {
+                    row.child(drawing).child(bar)
+                };
+                let small = |text| {
+                    div()
+                        .text_size(px(11.5))
+                        .text_color(colors.text_muted)
+                        .child(text)
+                };
                 div()
-                    .text_size(px(12.))
-                    .text_color(colors.warning)
-                    .child(strings.config_preview_only),
-            )
+                    // Fixa: os números mudam de tamanho e moveriam o analógico.
+                    .w(px(live::SLOT))
+                    .flex_none()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .child(row)
+                    .child(small(format!(
+                        "{}: {}%",
+                        strings.config_dead_zone, range.min
+                    )))
+                    .child(small(format!("{}: {}%", strings.config_reach, range.max)))
+            })
+            .collect()
+    }
+
+    /// Uma barra de limites ligada à parte `part` do controle `id`.
+    #[allow(clippy::too_many_arguments)]
+    fn range_control(
+        &self,
+        id: &str,
+        part: Part,
+        vertical: bool,
+        value: f32,
+        range: Range,
+        colors: Palette,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let dragging = self
+            .dragging
+            .filter(|(dragged, _)| *dragged == part)
+            .map(|(_, upper)| upper);
+        let target = id.to_string();
+        let page = cx.weak_entity();
+        let release = page.clone();
+        range_bar(
+            vertical,
+            value,
+            range,
+            dragging,
+            colors,
+            move |upper, value, _, cx| {
+                // A falha só ocorre se a página já foi destruída.
+                let _ = page.update(cx, |page, cx| {
+                    page.set_value(&target, part, upper, value, cx);
+                });
+            },
+            move |_, cx| {
+                let _ = release.update(cx, |page, cx| {
+                    if page.dragging.take().is_some() {
+                        cx.notify();
+                    }
+                });
+            },
+        )
     }
 
     /// Os gatilhos: o aperto do aparelho em cada barra, os pontos de mínimo e
@@ -177,32 +308,7 @@ impl ControlsPage {
                     _ => "RT",
                 };
                 let range = config.range(part);
-                let dragging = self
-                    .dragging
-                    .filter(|(dragged, _)| *dragged == part)
-                    .map(|(_, upper)| upper);
-                let target = id.to_string();
-                let page = cx.weak_entity();
-                let release = page.clone();
-                let bar = range_bar(
-                    value,
-                    range,
-                    dragging,
-                    colors,
-                    move |upper, value, _, cx| {
-                        // A falha só ocorre se a página já foi destruída.
-                        let _ = page.update(cx, |page, cx| {
-                            page.set_value(&target, part, upper, value, cx);
-                        });
-                    },
-                    move |_, cx| {
-                        let _ = release.update(cx, |page, cx| {
-                            if page.dragging.take().is_some() {
-                                cx.notify();
-                            }
-                        });
-                    },
-                );
+                let bar = self.range_control(id, part, false, value, range, colors, cx);
                 let small = |color| div().text_size(px(11.5)).text_color(color);
                 div()
                     .flex()
@@ -244,7 +350,12 @@ impl ControlsPage {
         cx: &mut Context<Self>,
     ) -> Div {
         let profiles = Settings::profiles(&controller.id, cx);
-        let edited = self.drafts.contains_key(&controller.id);
+        // Há algo a salvar ou desfazer; e algo que ainda nem foi aplicado.
+        let changed =
+            self.drafts.contains_key(&controller.id) || self.applied.contains_key(&controller.id);
+        let pending = self.is_pending(&controller.id, cx);
+        // Trocar de perfil agora perderia o que está sendo editado.
+        let edited = pending && self.drafts.contains_key(&controller.id);
         let id = profiles.controller.clone();
         let trigger = select(
             "profile-select",
@@ -337,104 +448,54 @@ impl ControlsPage {
             "config-cancel",
             strings.config_cancel,
             ButtonStyle::Secondary,
-            edited,
+            changed,
             colors,
             cx.listener(move |this, _, _, cx| this.cancel(&target, cx)),
+        );
+        let target = id.clone();
+        let apply = button(
+            "config-apply",
+            strings.config_apply,
+            ButtonStyle::Secondary,
+            pending,
+            colors,
+            cx.listener(move |this, _, _, cx| this.apply(&target, cx)),
         );
         let target = id.clone();
         let save = button(
             "config-save",
             strings.config_save,
             ButtonStyle::Primary,
-            edited,
+            changed,
             colors,
             cx.listener(move |this, _, _, cx| this.save(&target, cx)),
         );
 
-        let note = |color, text| div().text_size(px(12.)).text_color(color).child(text);
-        div()
-            .flex()
-            .flex_col()
-            .gap(px(4.))
-            .pt(px(8.))
-            .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .items_center()
-                    .gap(px(8.))
-                    .child(
-                        div()
-                            .relative()
-                            .w(px(SELECT_WIDTH))
-                            .child(trigger)
-                            .children(list),
-                    )
-                    .child(manage)
-                    .child(silence)
-                    // Empurra cancelar e salvar para a direita.
-                    .child(div().flex_1())
-                    .child(div().flex().gap(px(8.)).child(cancel).child(save)),
-            )
-            .when(edited, |actions| {
-                actions.child(note(colors.text_muted, strings.config_unsaved))
-            })
-            .when(
-                self.refused.as_deref() == Some(controller.id.as_str()),
-                |actions| actions.child(note(colors.warning, strings.controls_silence_error)),
-            )
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn range_row(
-        &self,
-        id: &str,
-        part: Part,
-        upper: bool,
-        label: &'static str,
-        value: u8,
-        colors: Palette,
-        cx: &mut Context<Self>,
-    ) -> Div {
-        let target = id.to_string();
-        let page = cx.weak_entity();
-        let release = page.clone();
-        let control = slider(
-            value,
-            self.dragging == Some((part, upper)),
-            colors,
-            move |value, _, cx| {
-                // A falha só ocorre se a página já foi destruída.
-                let _ = page.update(cx, |page, cx| {
-                    page.set_value(&target, part, upper, value, cx);
-                });
-            },
-            move |_, cx| {
-                let _ = release.update(cx, |page, cx| {
-                    if page.dragging.take().is_some() {
-                        cx.notify();
-                    }
-                });
-            },
-        );
-        div()
-            .flex()
-            .items_center()
-            .gap(px(10.))
-            .child(
-                div()
-                    .w(px(90.))
-                    .text_size(px(11.5))
-                    .text_color(colors.text_muted)
-                    .child(label),
-            )
-            .child(control)
-            .child(
-                div()
-                    .w(px(36.))
-                    .text_size(px(11.5))
-                    .text_color(colors.text_secondary)
-                    .child(format!("{value}%")),
-            )
+        div().pt(px(8.)).child(
+            div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap(px(8.))
+                .child(
+                    div()
+                        .relative()
+                        .w(px(SELECT_WIDTH))
+                        .child(trigger)
+                        .children(list),
+                )
+                .child(manage)
+                .child(silence)
+                // Empurra cancelar e salvar para a direita.
+                .child(div().flex_1())
+                .child(
+                    div()
+                        .flex()
+                        .gap(px(8.))
+                        .child(cancel)
+                        .child(apply)
+                        .child(save),
+                ),
+        )
     }
 }

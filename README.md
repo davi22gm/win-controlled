@@ -46,13 +46,18 @@ cargo run -p wc-app --example make_icon
   app fechado, e a lista o marca com o selo "Silenciado".
 - Detalhes do controle escolhido: ID, fabricante, modelo, revisão e quantidade de
   botões e eixos, com teste ao vivo de analógicos, gatilhos, direcional e botões.
+- O teste desenha um controle padrão; botões além dele aparecem abaixo, e os
+  ajustes de analógicos e gatilhos ficam numa seção separada.
 - Um ponto em cada controle da lista fica verde enquanto ele recebe comandos.
 - Os perfis são numerados e podem ser reordenados arrastando no modal.
 - Perfis exportados e importados por controle (importar só acrescenta) e
   copiados de um controle para outro; em Configurações, backup de todas as
   configurações e perfis (importar substitui, após confirmação).
-- Zona morta e alcance dos analógicos (sliders) e mínimo e máximo dos gatilhos
-  (pontos arrastáveis na barra do próprio teste; dois cliques os restauram), com Salvar e Cancelar, em até 10 perfis por controle (o Padrão e mais nove), que podem ser
+- Zona morta e alcance dos analógicos (barras em pé ao lado de cada um) e mínimo
+  e máximo dos gatilhos, com pontos arrastáveis no próprio teste (dois cliques os
+  restauram). **Aplicar** usa os valores sem salvar, até cancelar, trocar de perfil
+  ou fechar o app; **Salvar e Aplicar** os grava no perfil. São
+  até 10 perfis por controle (o Padrão e mais nove), que podem ser
   renomeados, copiados, restaurados e excluídos. **Por enquanto os valores só
   valem no teste ao vivo**: nada é gravado no controle nem muda nos jogos.
 - Configurações em duas colunas: à esquerda a busca e as seções App e Atalhos

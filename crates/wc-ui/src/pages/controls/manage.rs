@@ -433,7 +433,7 @@ impl ControlsPage {
             .when(!selected, |row| row.hover(|style| style.bg(colors.hover)));
 
         if manage.renaming == Some(index) {
-            let ok = small("rename-ok", IconName::Check, strings.config_save, true)(
+            let ok = small("rename-ok", IconName::Check, strings.profile_rename, true)(
                 Box::new(|this, _, cx| this.finish_rename(cx)),
                 cx,
             );

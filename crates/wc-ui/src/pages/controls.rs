@@ -20,7 +20,7 @@ use gpui::{
     ease_in_out, percentage, prelude::FluentBuilder as _, px,
 };
 use wc_core::{
-    Connection, Controller, Controllers,
+    Connection, Controller, Controllers, NavigationStyle,
     controller::with_silenced,
     input::{Input, vendor_name},
     profile::{Config, Part},
@@ -152,6 +152,9 @@ pub struct ControlsPage {
     search: Entity<TextInput>,
     /// O que foi mexido e ainda não salvo, por controle.
     drafts: HashMap<String, Config>,
+    /// O que foi aplicado sem salvar, por controle. Só na memória: some ao
+    /// cancelar, trocar de perfil ou fechar o app.
+    applied: HashMap<String, Config>,
     /// A faixa sendo arrastada; verdadeiro para o limite de cima.
     dragging: Option<(Part, bool)>,
     /// A lista de perfis está aberta.
@@ -208,6 +211,7 @@ impl ControlsPage {
             profile_search,
             _profile_search: filtering,
             drafts: HashMap::new(),
+            applied: HashMap::new(),
             dragging: None,
             profile_menu: false,
             managing: None,
@@ -523,37 +527,35 @@ impl Render for ControlsPage {
                 .get(&controller.id)
                 .is_some_and(|live| live.failed);
             let note = |text| div().text_color(colors.text_muted).child(text);
-            let test = match input {
-                Some(input) if !controller.silenced => {
-                    let triggers =
-                        self.render_triggers(&controller.id, &input.triggers, strings, colors, cx);
-                    let adjusted = self.config(&controller.id, cx).apply(&input);
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap(px(12.))
-                        .child(note_counts(&input, strings, colors))
-                        .child(live::test(&adjusted, triggers, strings, colors))
-                }
-                _ => {
-                    // Sem leitura, os limites dos gatilhos ainda podem ser editados.
-                    let message = if controller.silenced {
-                        Some(note(strings.test_silenced))
-                    } else {
-                        failed.then(|| note(strings.test_error))
-                    };
-                    let triggers =
-                        self.render_triggers(&controller.id, &[0., 0.], strings, colors, cx);
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap(px(12.))
-                        .children(message)
-                        .child(triggers)
-                }
+            let reading = input.filter(|_| !controller.silenced);
+            // Sem leitura, um controle em repouso mantém os limites editáveis.
+            let message = match &reading {
+                Some(input) => Some(note_counts(input, strings, colors)),
+                None if controller.silenced => Some(note(strings.test_silenced)),
+                None => failed.then(|| note(strings.test_error)),
             };
+            let input = reading.unwrap_or_else(resting);
+            let triggers =
+                self.render_triggers(&controller.id, &input.triggers, strings, colors, cx);
+            let sticks = self.render_sticks(&controller.id, &input.sticks, strings, colors, cx);
+            let adjusted = self.config(&controller.id, cx).apply(&input);
+            let sidebar = Settings::preferences(cx).navigation == NavigationStyle::Sidebar;
+            let beside = live::fits_beside(window.viewport_size().width.as_f32(), sidebar);
+            let test = div()
+                .flex()
+                .flex_col()
+                .gap(px(12.))
+                .children(message)
+                .child(live::test(
+                    &adjusted,
+                    sticks,
+                    triggers,
+                    controller.vendor,
+                    beside,
+                    strings,
+                    colors,
+                ));
             let actions = self.render_actions(controller, strings, colors, window, cx);
-            let settings = self.render_config(controller, strings, colors, cx);
             details(controller, strings, colors)
                 .child(actions)
                 .child(
@@ -561,15 +563,13 @@ impl Render for ControlsPage {
                         .pt(px(14.))
                         .text_size(px(14.))
                         .font_weight(gpui::FontWeight::SEMIBOLD)
-                        .child(strings.config_title),
+                        .child(strings.test_title),
                 )
-                .child(settings)
                 .child(
                     div()
-                        .pt(px(14.))
-                        .text_size(px(14.))
-                        .font_weight(gpui::FontWeight::SEMIBOLD)
-                        .child(strings.test_title),
+                        .text_size(px(12.))
+                        .text_color(colors.warning)
+                        .child(strings.config_preview_only),
                 )
                 .child(test)
                 .pr(px(14.))
@@ -629,13 +629,28 @@ impl Render for ControlsPage {
         );
 
         let manage = self.render_manage(strings, colors, window, cx);
+        let banner =
+            current.and_then(|current| self.render_banner(&current.id, strings, colors, cx));
 
         div()
             .relative()
             .size_full()
             .child(page)
+            .children(banner)
             .children(toast)
             .children(manage)
+    }
+}
+
+/// Um controle padrão sem nada apertado, para quando não há leitura.
+fn resting() -> Input {
+    Input {
+        xbox: true,
+        buttons: vec![false; 11],
+        dpad: Some([false; 4]),
+        sticks: vec![Default::default(); 2],
+        triggers: vec![0.; 2],
+        axes: Vec::new(),
     }
 }
 

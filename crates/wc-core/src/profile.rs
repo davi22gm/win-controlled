@@ -112,6 +112,21 @@ impl Config {
         self
     }
 
+    /// Um analógico com a zona morta e o alcance de `range`. A zona morta é um
+    /// círculo: vale a distância do centro.
+    pub fn apply_stick(range: Range, stick: Stick) -> Stick {
+        let length = stick.x.hypot(stick.y);
+        let scale = if length > 0. {
+            range.apply(length) / length
+        } else {
+            0.
+        };
+        Stick {
+            x: (stick.x * scale).clamp(-1., 1.),
+            y: (stick.y * scale).clamp(-1., 1.),
+        }
+    }
+
     /// A leitura como ficaria com esta configuração.
     pub fn apply(&self, input: &Input) -> Input {
         let mut adjusted = input.clone();
@@ -120,17 +135,7 @@ impl Config {
             .iter_mut()
             .zip([self.left_stick, self.right_stick])
         {
-            // A zona morta é um círculo: vale a distância do centro.
-            let length = stick.x.hypot(stick.y);
-            let scale = if length > 0. {
-                range.apply(length) / length
-            } else {
-                0.
-            };
-            *stick = Stick {
-                x: (stick.x * scale).clamp(-1., 1.),
-                y: (stick.y * scale).clamp(-1., 1.),
-            };
+            *stick = Self::apply_stick(range, *stick);
         }
         for (trigger, range) in adjusted
             .triggers
