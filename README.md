@@ -73,6 +73,10 @@ cargo run -p wc-app --example make_icon
   app) e fechar.
 - A captura esconde o HUB, salva um PNG do monitor em `Imagens\Win-Controlled`
   (pasta editável em Configurações › Hub) e aparece na tela Prints de Tela.
+- A tela carrega as miniaturas em blocos e só enquanto está aberta, filtra por
+  hoje, ontem, semana e mês, e tem um visualizador com zoom pela roda, arrasto e
+  setas laterais.
+- No HUB sem o teclado, LB e RB vão direto às ações do alto.
 - O HUB mostra as janelas abertas numa grade, como o Alt+Tab, com miniaturas; A
   ou um clique leva à janela; X abre as opções (abrir, fechar ou finalizar a
   tarefa, com confirmação). O máximo de colunas (padrão 3) fica em

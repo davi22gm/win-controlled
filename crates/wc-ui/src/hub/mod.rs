@@ -378,6 +378,15 @@ impl Hub {
             }
             return;
         }
+        // Sem o teclado, LB e RB vão direto às ações do alto, de onde estiver.
+        if self.keyboard.is_none() && matches!(button, PadButton::LB | PadButton::RB) {
+            let forward = button == PadButton::RB;
+            self.tile = None;
+            self.chip = None;
+            self.option = Some(shoulder(self.option, forward));
+            cx.notify();
+            return;
+        }
         if button == PadButton::X && self.tile.is_some() {
             self.open_menu(cx);
             return;
@@ -774,6 +783,17 @@ impl Hub {
     }
 }
 
+/// A ação marcada depois de LB ou RB. Vindo de fora, entra pela ponta do lado
+/// apertado; já nelas, anda dando a volta.
+fn shoulder(option: Option<usize>, forward: bool) -> usize {
+    match option {
+        None if forward => 0,
+        None => OPTIONS - 1,
+        Some(at) if forward => (at + 1) % OPTIONS,
+        Some(at) => (at + OPTIONS - 1) % OPTIONS,
+    }
+}
+
 /// Acompanha o Start: se continua valendo como Enter e se acabou de ser solto
 /// valendo. Com Select ou Guide no meio, era um atalho.
 fn start_press(armed: bool, before: &PadState, now: &PadState) -> (bool, bool) {
@@ -909,6 +929,14 @@ mod tests {
         assert_eq!(run(&[&[start], &[]]), 1);
         assert_eq!(run(&[&[start], &[start, select], &[start], &[]]), 0);
         assert_eq!(run(&[&[select], &[select, start], &[select], &[]]), 0);
+    }
+
+    #[test]
+    fn the_shoulders_enter_and_walk_the_top_actions() {
+        assert_eq!(shoulder(None, true), 0);
+        assert_eq!(shoulder(None, false), OPTIONS - 1);
+        assert_eq!(shoulder(Some(OPTIONS - 1), true), 0);
+        assert_eq!(shoulder(Some(0), false), OPTIONS - 1);
     }
 
     #[test]

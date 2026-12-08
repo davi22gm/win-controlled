@@ -374,12 +374,22 @@ impl Render for HubView {
         // O teclado encolhe em telas estreitas.
         let unit = ((window.viewport_size().width.as_f32() - 80. - 14. * GAP) / 15.5).min(UNIT);
 
+        // Com o teclado aberto, LB e RB movem o cursor de texto.
+        let shoulder = |name: &'static str, button| {
+            keyboard.is_none().then(|| {
+                div()
+                    .flex()
+                    .items_center()
+                    .child(hint(&[name], "", pad.holds(button), colors))
+            })
+        };
         let options = open.then(|| {
             div()
                 .flex()
                 .justify_center()
                 .gap(px(14.))
                 .pt(px(36.))
+                .children(shoulder("LB", PadButton::LB))
                 .child(self.option(
                     0,
                     IconName::Keyboard,
@@ -420,6 +430,7 @@ impl Render for HubView {
                     false,
                     colors,
                 ))
+                .children(shoulder("RB", PadButton::RB))
         });
         let tile = hub.tile;
         let chip = hub.chip;

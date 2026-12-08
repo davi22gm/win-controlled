@@ -18,7 +18,11 @@ use windows::Win32::{
         CreateDIBSection, DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, ReleaseDC, SRCCOPY,
         SelectObject,
     },
-    System::{Com::CoTaskMemFree, SystemInformation::GetLocalTime},
+    System::{
+        Com::CoTaskMemFree,
+        SystemInformation::GetLocalTime,
+        Time::{GetTimeZoneInformation, TIME_ZONE_INFORMATION},
+    },
     UI::Shell::{FOLDERID_Pictures, KF_FLAG_DEFAULT, SHGetKnownFolderPath},
 };
 
@@ -89,6 +93,19 @@ fn save(path: &Path, mut pixels: Vec<u8>, width: u32, height: u32) -> io::Result
 }
 
 impl ScreenCapture for WindowsScreen {
+    fn utc_offset(&self) -> i64 {
+        let mut zone = TIME_ZONE_INFORMATION::default();
+        // SAFETY: o ponteiro vale durante a chamada.
+        let kind = unsafe { GetTimeZoneInformation(&mut zone) };
+        // 2 indica o horário de verão em vigor.
+        let extra = if kind == 2 {
+            zone.DaylightBias
+        } else {
+            zone.StandardBias
+        };
+        -i64::from(zone.Bias + extra) * 60
+    }
+
     fn default_folder(&self) -> Option<PathBuf> {
         // SAFETY: o texto devolvido é lido e liberado em seguida.
         let pictures = unsafe {

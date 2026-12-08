@@ -97,6 +97,8 @@ impl Shell {
                 let _ = shell.update(cx, |this, cx| {
                     // Sem janela na tela, não há por que ler o controle.
                     this.controls_page.update(cx, |page, _| page.pause());
+                    this.screenshots_page
+                        .update(cx, |page, cx| page.release(cx));
                     this.settings_page
                         .update(cx, |page, cx| page.stop_recording(cx));
                     this.minimize_to_tray(cx);
@@ -184,6 +186,8 @@ impl Shell {
             // `Esc` deixa de chegar.
             window.focus(&self.focus, cx);
             self.controls_page.update(cx, |page, _| page.pause());
+            self.screenshots_page
+                .update(cx, |page, cx| page.release(cx));
             self.settings_page
                 .update(cx, |page, cx| page.stop_recording(cx));
             if page == Page::Settings {
@@ -218,6 +222,10 @@ impl Shell {
             }
             if self.page == Page::Controls {
                 self.controls_page.update(cx, |page, cx| page.dismiss(cx));
+            }
+            if self.page == Page::Screenshots {
+                self.screenshots_page
+                    .update(cx, |page, cx| page.close_viewer(cx));
             }
             // Sai do campo de busca.
             window.focus(&self.focus, cx);

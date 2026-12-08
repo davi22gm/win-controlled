@@ -30,6 +30,14 @@ pub struct ScrollbarState {
     hover: Rc<Cell<bool>>,
 }
 
+impl ScrollbarState {
+    /// Se falta menos que `margin` pixels para o fim do conteúdo.
+    pub fn near_end(&self, margin: f32) -> bool {
+        let max = f32::from(self.handle.max_offset().y);
+        max > 0. && max + f32::from(self.handle.offset().y) <= margin
+    }
+}
+
 /// A posição e a altura do polegar numa faixa de `track` pixels, para uma área
 /// visível de `viewport` com `max` pixels além dela, já rolada `scrolled`.
 /// `None` quando não há o que rolar.

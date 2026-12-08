@@ -19,8 +19,8 @@ use super::{
 use crate::{
     assets::IconName,
     components::{
-        ButtonStyle, ScrollbarState, TextInput, TextInputEvent, button, icon, icon_button, menu,
-        menu_choice, popover, scroll_area, select, switch,
+        ButtonStyle, ScrollbarState, TextInput, TextInputEvent, button, icon, menu, menu_choice,
+        popover, row_icon_button, scroll_area, select, switch,
     },
     files,
     hub::Hub,
@@ -456,8 +456,6 @@ impl SettingsPage {
         )
     }
 
-    /// Cada ação do HUB com a tecla primária e a secundária. Clicar numa delas
-    /// espera o próximo conjunto de teclas ou botões.
     fn render_hub(
         &self,
         strings: &'static Strings,
@@ -709,6 +707,8 @@ impl SettingsPage {
         )
     }
 
+    /// Uma tabela: cada ação do HUB numa linha, com as colunas da tecla primária
+    /// e da secundária.
     fn render_shortcuts(
         &self,
         strings: &'static Strings,
@@ -718,85 +718,128 @@ impl SettingsPage {
         let query = self.query(cx);
         let recording = Hub::global(cx).and_then(|hub| hub.read(cx).recording());
         let shortcuts = Settings::preferences(cx).shortcuts.clone();
-        let rows = HubAction::ALL.into_iter().enumerate().map(|(row, action)| {
-            let (title, body) = match action {
-                HubAction::Hub => (strings.shortcut_hub, strings.shortcut_hub_body),
-                HubAction::Keyboard => (strings.shortcut_keyboard, strings.shortcut_keyboard_body),
-                HubAction::Cursor => (strings.shortcut_cursor, strings.shortcut_cursor_body),
-            };
-            let slots = shortcuts.slots(action);
-            let controls =
-                [(false, &slots.primary), (true, &slots.secondary)].map(|(secondary, binding)| {
-                    let waiting = recording == Some((action, secondary));
-                    let label = if waiting {
-                        strings.shortcut_press.to_string()
-                    } else if binding.is_empty() {
-                        strings.shortcut_none.to_string()
-                    } else {
-                        binding.label()
-                    };
-                    let id = row * 2 + usize::from(secondary);
-                    let field = button(
-                        ("shortcut", id),
-                        label,
-                        if waiting {
-                            ButtonStyle::Primary
+
+        let heading = |label: &'static str| {
+            div()
+                .text_size(px(11.5))
+                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .text_color(colors.text_muted)
+                .child(label)
+        };
+        let header = table_row()
+            .py(px(9.))
+            .bg(colors.surface)
+            .child(heading(strings.shortcut_action).flex_1().min_w_0())
+            .child(heading(strings.shortcut_primary).w(px(KEY_COLUMN)))
+            .child(heading(strings.shortcut_secondary).w(px(KEY_COLUMN)));
+
+        let rows: Vec<Div> = HubAction::ALL
+            .into_iter()
+            .enumerate()
+            .map(|(row, action)| {
+                let (title, body) = match action {
+                    HubAction::Hub => (strings.shortcut_hub, strings.shortcut_hub_body),
+                    HubAction::Keyboard => {
+                        (strings.shortcut_keyboard, strings.shortcut_keyboard_body)
+                    }
+                    HubAction::Cursor => (strings.shortcut_cursor, strings.shortcut_cursor_body),
+                };
+                let slots = shortcuts.slots(action);
+                let keys = [(false, &slots.primary), (true, &slots.secondary)].map(
+                    |(secondary, binding)| {
+                        let id = row * 2 + usize::from(secondary);
+                        let waiting = recording == Some((action, secondary));
+                        let empty = binding.is_empty();
+                        let label = if waiting {
+                            strings.shortcut_press.to_string()
+                        } else if empty {
+                            strings.shortcut_none.to_string()
                         } else {
-                            ButtonStyle::Secondary
-                        },
-                        true,
-                        colors,
-                        cx.listener(move |_, _, _, cx| {
-                            let target = (!waiting).then_some((action, secondary));
-                            if let Some(hub) = Hub::global(cx) {
-                                hub.update(cx, |hub, cx| hub.record(target, cx));
-                            }
-                        }),
-                    );
-                    let clear = icon_button(
-                        ("shortcut-clear", id),
-                        IconName::Close,
-                        strings.shortcut_clear,
-                        !binding.is_empty(),
-                        colors,
-                        cx.listener(move |_, _, _, cx| {
-                            Settings::set_shortcut(action, secondary, Binding::default(), cx);
-                            cx.notify();
-                        }),
-                    );
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap(px(3.))
-                        .child(
-                            div()
-                                .text_size(px(11.))
-                                .text_color(colors.text_muted)
-                                .child(if secondary {
-                                    strings.shortcut_secondary
-                                } else {
-                                    strings.shortcut_primary
-                                }),
-                        )
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap(px(4.))
-                                .child(div().flex().min_w(px(130.)).child(field))
-                                .child(clear),
-                        )
-                });
-            setting_row(
-                title,
-                body,
-                None,
-                &query,
-                &[],
-                colors,
-                div().flex().flex_none().gap(px(12.)).children(controls),
-            )
-        });
+                            binding.label()
+                        };
+                        let field = div()
+                            .id(("shortcut", id))
+                            .flex_1()
+                            .min_w_0()
+                            .h(px(34.))
+                            .px(px(12.))
+                            .flex()
+                            .items_center()
+                            .rounded(px(9.))
+                            .border_1()
+                            .border_color(if waiting {
+                                colors.accent
+                            } else {
+                                colors.border
+                            })
+                            .bg(colors.surface)
+                            .cursor_pointer()
+                            .hover(|style| style.bg(colors.hover))
+                            .when(empty && !waiting, |field| {
+                                field.text_color(colors.text_muted)
+                            })
+                            .when(waiting, |field| {
+                                field.bg(colors.accent).text_color(colors.on_accent)
+                            })
+                            .on_click(cx.listener(move |_, _, _, cx| {
+                                let target = (!waiting).then_some((action, secondary));
+                                if let Some(hub) = Hub::global(cx) {
+                                    hub.update(cx, |hub, cx| hub.record(target, cx));
+                                }
+                            }))
+                            .child(div().truncate().child(label));
+                        let clear = row_icon_button(
+                            ("shortcut-clear", id),
+                            IconName::Close,
+                            strings.shortcut_clear,
+                            !empty,
+                            colors,
+                            cx.listener(move |_, _, _, cx| {
+                                Settings::set_shortcut(action, secondary, Binding::default(), cx);
+                                cx.notify();
+                            }),
+                        );
+                        div()
+                            .w(px(KEY_COLUMN))
+                            .flex_none()
+                            .flex()
+                            .items_center()
+                            .gap(px(4.))
+                            .child(field)
+                            .child(clear)
+                    },
+                );
+                table_row()
+                    .py(px(12.))
+                    .border_t_1()
+                    .border_color(colors.border)
+                    .when(is_found(&query, &[title, body], &[]), |line| {
+                        line.bg(colors.selected)
+                    })
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .gap(px(2.))
+                            .child(
+                                div()
+                                    .text_size(px(13.5))
+                                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                                    .child(highlighted(title, &query, colors)),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(12.))
+                                    .text_color(colors.text_muted)
+                                    .child(highlighted(body, &query, colors)),
+                            ),
+                    )
+                    .children(keys)
+            })
+            .collect();
+
         div()
             .flex()
             .flex_col()
@@ -807,7 +850,18 @@ impl SettingsPage {
                 &query,
                 colors,
             )))
-            .children(rows)
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .rounded(px(12.))
+                    .border_1()
+                    .border_color(colors.border)
+                    .bg(colors.raised)
+                    .overflow_hidden()
+                    .child(header)
+                    .children(rows),
+            )
             .child(self.render_game_bar(strings, colors, cx))
     }
 
@@ -1126,6 +1180,14 @@ impl Render for SettingsPage {
                 .child(div().flex_1().min_w_0().h_full().children(content)),
         )
     }
+}
+
+/// A largura de uma coluna de tecla na tabela de atalhos.
+const KEY_COLUMN: f32 = 210.;
+
+/// Uma linha da tabela de atalhos, com as colunas separadas.
+fn table_row() -> Div {
+    div().flex().items_center().gap(px(24.)).px(px(18.))
 }
 
 /// Uma seção na lista, marcada quando é a mostrada.
