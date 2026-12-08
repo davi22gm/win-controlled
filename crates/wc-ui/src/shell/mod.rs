@@ -28,6 +28,7 @@ use crate::{
         SIDEBAR_WIDTH, TITLE_BAR_HEIGHT, icon, menu, menu_item, nav_tab, popover, sidebar_item,
         title_bar_button, window_controls,
     },
+    hub::{Hub, OpenSettings},
     i18n::{Language, Strings},
     pages::{ControlsPage, Page, SettingsPage},
     settings::Settings,
@@ -54,6 +55,8 @@ pub struct Shell {
     tray: Option<(Box<dyn Tray>, WindowId)>,
     _request_task: Task<()>,
     _subscriptions: [Subscription; 5],
+    /// Os pedidos do HUB.
+    _hub: Option<Subscription>,
 }
 
 impl Shell {
@@ -141,6 +144,13 @@ impl Shell {
             }
         });
 
+        let hub = Hub::global(cx).map(|hub| {
+            cx.subscribe_in(&hub, window, |this, _, _: &OpenSettings, window, cx| {
+                this.answer(AppRequest::Open, window, cx);
+                this.show(Page::Settings, window, cx);
+            })
+        });
+
         let shell = Self {
             page: start_page,
             controls_page: cx.new(|cx| ControlsPage::new(controllers, controller_changes, cx)),
@@ -150,6 +160,7 @@ impl Shell {
             tray,
             _request_task: request_task,
             _subscriptions: [appearance, activation, visibility, bounds, settings],
+            _hub: hub,
         };
         shell.sync_tray_labels(cx);
         shell

@@ -12,7 +12,7 @@ use std::{
 
 use async_channel::Receiver;
 use gpui::{
-    App, AppContext as _, Bounds, Context, Entity, Global, Subscription, Task,
+    App, AppContext as _, Bounds, Context, Entity, EventEmitter, Global, Subscription, Task,
     WindowBackgroundAppearance, WindowBounds, WindowHandle, WindowKind, WindowOptions, point, px,
     size,
 };
@@ -38,7 +38,7 @@ const NAVIGATE: f32 = 0.55;
 const DOCK_HEIGHT: f32 = 490.;
 
 /// Os botões das opções no alto do HUB.
-const OPTIONS: usize = 3;
+const OPTIONS: usize = 4;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Direction {
@@ -56,6 +56,11 @@ enum Held {
     CaretLeft,
     CaretRight,
 }
+
+/// O HUB pede para a janela do app aparecer nas configurações.
+pub struct OpenSettings;
+
+impl EventEmitter<OpenSettings> for Hub {}
 
 struct GlobalHub(Entity<Hub>);
 
@@ -441,6 +446,11 @@ impl Hub {
         let count = self.grid.windows.len();
         if let Some(option) = self.option {
             match direction {
+                // À esquerda da primeira opção estão as janelas.
+                Direction::Left if option == 0 && count > 0 => {
+                    self.option = None;
+                    self.tile = Some(0);
+                }
                 Direction::Left => self.option = Some((option + OPTIONS - 1) % OPTIONS),
                 Direction::Right => self.option = Some((option + 1) % OPTIONS),
                 Direction::Down if count > 0 => {
@@ -491,11 +501,15 @@ impl Hub {
         }
     }
 
-    /// Uma das opções do alto: teclado, cursor ou fechar.
+    /// Uma das opções do alto: teclado, cursor, configurações ou fechar.
     fn choose(&mut self, option: usize, cx: &mut Context<Self>) {
         match option {
             0 => self.toggle_keyboard(cx),
             1 => self.toggle_cursor(cx),
+            2 => {
+                self.close(cx);
+                cx.emit(OpenSettings);
+            }
             _ => self.close(cx),
         }
     }

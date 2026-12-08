@@ -328,6 +328,14 @@ impl Render for HubView {
                 ))
                 .child(self.option(
                     2,
+                    IconName::Settings,
+                    strings.nav_settings,
+                    option == Some(2),
+                    false,
+                    colors,
+                ))
+                .child(self.option(
+                    3,
                     IconName::Close,
                     strings.hub_close,
                     option == Some(2),
