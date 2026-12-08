@@ -1,4 +1,4 @@
-//! Domínio do Win-Controlled.
+//! Domínio do WinControlled.
 //!
 //! Este crate não conhece a interface gráfica nem as APIs do sistema, o que
 //! permite testar a lógica sem janela.

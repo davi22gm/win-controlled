@@ -1,13 +1,13 @@
 [package]
 name = "wc-app"
-description = "Executável do Win-Controlled."
+description = "Executável do WinControlled."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
 [[bin]]
-name = "win-controlled"
+name = "WinControlled"
 path = "src/main.rs"
 
 [dependencies]

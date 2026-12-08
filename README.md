@@ -1,4 +1,4 @@
-# Win-Controlled
+# WinControlled
 
 Configurador de controles para Windows, escrito em Rust, com interface em
 [GPUI](https://gpui.rs). A ideia é remapear botões, gerenciar perfis e ajustar
@@ -27,6 +27,25 @@ cargo test --workspace
 ```powershell
 cargo build --release
 ```
+
+## Instalador
+
+O instalador (`WinControlled-setup.exe`) é um assistente no mesmo estilo do app,
+com tema do sistema e inglês ou português. Instala para o usuário atual, sem
+administrador, em `%LOCALAPPDATA%\Programs\WinControlled`, com atalho no menu
+Iniciar e opções de atalho na área de trabalho e início com o Windows. Uma instalação
+com o nome antigo (Win-Controlled) é substituída, e as configurações vêm junto.
+Rodar uma
+versão nova atualiza e mantém as configurações; há reparar e desinstalar.
+
+Gerar o instalador completo (compila em release e leva alguns minutos). Saída:
+`target\release\WinControlled-setup.exe`:
+
+```powershell
+.\scripts\build-setup.ps1
+```
+
+Um `cargo build` comum gera um instalador sem o app, que se recusa a instalar.
 
 Gerar de novo o ícone (provisório), depois de mudar o SVG em
 `crates/wc-app/resources`:
@@ -69,9 +88,9 @@ cargo run -p wc-app --example make_icon
   vibração, que pode ser desligado por controle na tela Controles. Atalhos primário e secundário (teclado ou controle) em
   Configurações › Atalhos; por padrão Guide, Guide + LT e Guide + RT. Enquanto o
   HUB ou o teclado estão abertos, o teclado físico fica retido (Esc fecha).
-- As opções do HUB são teclado, cursor, capturar tela, Configurações (abre o
-  app) e fechar.
-- A captura esconde o HUB, salva um PNG do monitor em `Imagens\Win-Controlled`
+- As opções do HUB são teclado, cursor, capturar tela, Atalhos (lista e edição
+  pelo controle: A grava, X limpa, B fecha), Configurações (abre o app) e fechar.
+- A captura esconde o HUB, salva um PNG do monitor em `Imagens\WinControlled`
   (pasta editável em Configurações › Hub) e aparece na tela Prints de Tela.
 - A tela carrega as miniaturas em blocos e só enquanto está aberta, filtra por
   hoje, ontem, semana e mês, e tem um visualizador com zoom pela roda, arrasto e
@@ -83,11 +102,14 @@ cargo run -p wc-app --example make_icon
   capturá-lo com outros programas.
 - O HUB mostra as janelas abertas numa grade, como o Alt+Tab, com miniaturas; A
   ou um clique leva à janela; X abre as opções (abrir, fechar ou finalizar a
-  tarefa, com confirmação). O máximo de colunas (padrão 3) fica em
+  tarefa, com confirmação). A janela em foco tem um selo verde. O máximo de colunas (padrão 3) fica em
   Configurações › Hub.
 - Start dá Enter no teclado virtual, que oferece até 25 sugestões recentes (palavras e combinações),
   com opção em Configurações › Hub. Ficam no `settings.toml`, sem criptografia, e
   não entram no backup.
+- Atalhos sem padrão para abrir o HUB nas janelas ou no mixer, volume geral e do
+  app em foco (com um cartão que some sozinho), fechar o app em foco (duas vezes
+  finaliza) e alternar com o anterior.
 - Em Configurações › Atalhos, um interruptor para a opção do Windows que abre a
   Xbox Game Bar pelo botão do controle. Enquanto ligada, um aviso discreto no
   topo oferece desativá-la ou desconsiderar.
@@ -101,7 +123,7 @@ cargo run -p wc-app --example make_icon
 - Ícone na bandeja: um clique abre a janela; o botão direito abre o menu.
 - Uma única cópia aberta por vez.
 
-As preferências são salvas em `%APPDATA%\Win-Controlled\settings.toml`, e as
-falhas em `win-controlled.log`, na mesma pasta.
+As preferências são salvas em `%APPDATA%\WinControlled\settings.toml`, e as
+falhas em `WinControlled.log`, na mesma pasta.
 
 Estrutura e decisões: [ARCHITECTURE.md](ARCHITECTURE.md).

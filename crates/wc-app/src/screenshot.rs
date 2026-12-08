@@ -116,7 +116,7 @@ impl ScreenCapture for WindowsScreen {
             CoTaskMemFree(Some(found.0.cast()));
             path?
         };
-        Some(PathBuf::from(pictures).join("Win-Controlled"))
+        Some(PathBuf::from(pictures).join("WinControlled"))
     }
 
     fn capture(&self, area: Screen, folder: &Path) -> io::Result<PathBuf> {

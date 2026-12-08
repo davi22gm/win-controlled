@@ -59,7 +59,7 @@ fn summary(imported: Imported, strings: &Strings) -> Notice {
 impl ControlsPage {
     pub(super) fn export_profiles(&mut self, id: &str, cx: &mut Context<Self>) {
         let text = backup::encode_profiles(&Settings::profiles(id, cx));
-        let saving = files::save("win-controlled-perfis.toml".into(), text, cx);
+        let saving = files::save("WinControlled-perfis.toml".into(), text, cx);
         cx.spawn(async move |this, cx| {
             let Some(result) = saving.await else { return };
             // A falha só ocorre se a página já foi destruída.

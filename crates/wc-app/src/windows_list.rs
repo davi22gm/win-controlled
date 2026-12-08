@@ -2,7 +2,11 @@
 
 #![allow(unsafe_code)] // Só há APIs do Win32 para isso.
 
-use std::{ffi::c_void, path::Path};
+use std::{
+    ffi::c_void,
+    path::Path,
+    sync::{Mutex, PoisonError},
+};
 
 use wc_core::windows::{OpenWindow, Thumbnail, Windows};
 use windows::{
@@ -22,15 +26,17 @@ use windows::{
             QueryFullProcessImageNameW, TerminateProcess,
         },
         UI::{
+            Accessibility::{HWINEVENTHOOK, SetWinEventHook},
             Input::KeyboardAndMouse::{
                 INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_KEYUP,
                 SendInput, VIRTUAL_KEY,
             },
             WindowsAndMessaging::{
-                EnumChildWindows, EnumWindows, GW_OWNER, GWL_EXSTYLE, GetWindow, GetWindowLongPtrW,
-                GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindow,
-                IsWindowVisible, PostMessageW, SW_RESTORE, SetForegroundWindow, ShowWindowAsync,
-                WM_CLOSE, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
+                EVENT_SYSTEM_FOREGROUND, EnumChildWindows, EnumWindows, GW_OWNER, GWL_EXSTYLE,
+                GetForegroundWindow, GetWindow, GetWindowLongPtrW, GetWindowRect, GetWindowTextW,
+                GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, PostMessageW,
+                SW_RESTORE, SetForegroundWindow, ShowWindowAsync, WINEVENT_OUTOFCONTEXT, WM_CLOSE,
+                WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
             },
         },
     },
@@ -43,6 +49,74 @@ const PW_RENDERFULLCONTENT: u32 = 2;
 const UNASSIGNED_KEY: u16 = 0xe8;
 
 pub struct WindowsList;
+
+/// As janelas de programa que já estiveram em foco, a mais recente primeiro.
+static FOCUSED: Mutex<Vec<isize>> = Mutex::new(Vec::new());
+const HISTORY: usize = 8;
+
+/// Põe `id` na frente do histórico.
+fn remember(history: &mut Vec<isize>, id: isize) {
+    history.retain(|&other| other != id);
+    history.insert(0, id);
+    history.truncate(HISTORY);
+}
+
+/// A primeira do histórico que não é a atual e ainda serve.
+fn before(
+    history: &[isize],
+    current: Option<isize>,
+    usable: impl Fn(isize) -> bool,
+) -> Option<isize> {
+    history
+        .iter()
+        .copied()
+        .find(|&id| Some(id) != current && usable(id))
+}
+
+unsafe extern "system" fn focus_changed(
+    _: HWINEVENTHOOK,
+    _: u32,
+    window: HWND,
+    _: i32,
+    _: i32,
+    _: u32,
+    _: u32,
+) {
+    let id = window.0 as isize;
+    if describe(id).is_some() {
+        remember(
+            &mut FOCUSED.lock().unwrap_or_else(PoisonError::into_inner),
+            id,
+        );
+    }
+}
+
+/// Passa a acompanhar o foco. Precisa de uma thread que atenda mensagens; o
+/// Windows só avisa nas trocas, então não custa nada parado.
+pub fn follow_focus() {
+    // SAFETY: a função vale enquanto o processo existir.
+    let hook = unsafe {
+        SetWinEventHook(
+            EVENT_SYSTEM_FOREGROUND,
+            EVENT_SYSTEM_FOREGROUND,
+            None,
+            Some(focus_changed),
+            0,
+            0,
+            WINEVENT_OUTOFCONTEXT,
+        )
+    };
+    if hook.is_invalid() {
+        wc_core::log!("sem histórico de janelas em foco");
+    }
+    // A que já está em foco entra de saída.
+    if let Some(current) = WindowsList.foreground() {
+        remember(
+            &mut FOCUSED.lock().unwrap_or_else(PoisonError::into_inner),
+            current.id,
+        );
+    }
+}
 
 fn handle(id: isize) -> HWND {
     HWND(id as *mut c_void)
@@ -271,6 +345,30 @@ impl Windows for WindowsList {
         }
     }
 
+    fn foreground(&self) -> Option<OpenWindow> {
+        // SAFETY: sem argumentos.
+        let current = unsafe { GetForegroundWindow() };
+        describe(current.0 as isize)
+    }
+
+    fn previous(&self) -> Option<isize> {
+        let current = self.foreground().map(|window| window.id);
+        let history = FOCUSED
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        before(&history, current, |id| describe(id).is_some())
+    }
+
+    fn exists(&self, id: isize) -> bool {
+        // SAFETY: um identificador qualquer só devolve falso.
+        unsafe { IsWindow(Some(handle(id))) }.as_bool()
+    }
+
+    fn program(&self, id: isize) -> Option<String> {
+        program(owner_process(handle(id))?)
+    }
+
     fn close(&self, id: isize) {
         // SAFETY: só envia o pedido; uma janela que já fechou devolve falha.
         let sent = unsafe { PostMessageW(Some(handle(id)), WM_CLOSE, WPARAM(0), LPARAM(0)) };
@@ -330,6 +428,19 @@ impl Windows for WindowsList {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_previous_window_is_the_last_one_focused_before() {
+        let mut history = Vec::new();
+        for id in [1, 2, 3, 2] {
+            remember(&mut history, id);
+        }
+        assert_eq!(history, [2, 3, 1]);
+        assert_eq!(before(&history, Some(2), |_| true), Some(3));
+        // A 3 fechou.
+        assert_eq!(before(&history, Some(2), |id| id != 3), Some(1));
+        assert_eq!(before(&[2], Some(2), |_| true), None);
+    }
 
     #[test]
     fn a_thumbnail_keeps_the_proportion_and_never_grows() {

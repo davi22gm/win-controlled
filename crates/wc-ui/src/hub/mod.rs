@@ -4,6 +4,8 @@
 mod grid;
 mod menu;
 mod mixer;
+mod quick;
+pub(crate) mod shortcuts;
 mod view;
 
 use std::{
@@ -41,13 +43,17 @@ const FLASH: Duration = Duration::from_millis(140);
 const VANISH: Duration = Duration::from_millis(300);
 /// Quanto o aviso do print fica na tela.
 const NOTICE: Duration = Duration::from_millis(2500);
+/// Sem nada apertado por este tempo, a gravação de um atalho é cancelada: pelo
+/// controle não há outro jeito de desistir, já que qualquer botão pode ser a
+/// escolha.
+const RECORD_TIMEOUT: Duration = Duration::from_secs(5);
 /// Quanto o analógico esquerdo precisa sair do centro para navegar.
 const NAVIGATE: f32 = 0.55;
 /// Altura do teclado quando ele abre sem o HUB.
 const DOCK_HEIGHT: f32 = 534.;
 
 /// Os botões das opções no alto do HUB.
-const OPTIONS: usize = 5;
+const OPTIONS: usize = 6;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Direction {
@@ -81,6 +87,14 @@ pub struct Hub {
     screen: Arc<dyn ScreenCapture>,
     audio: Arc<dyn AudioMixer>,
     mixer: mixer::Mixer,
+    quick: quick::Quick,
+    /// O painel de atalhos.
+    panel: Option<shortcuts::Panel>,
+    /// A gravação já vê os botões: antes, espera soltar o que a iniciou.
+    armed: bool,
+    /// A última tecla escolhida não pôde ser um atalho.
+    rejected: bool,
+    expiring: Option<Task<()>>,
     /// O canal marcado no mixer.
     level: Option<usize>,
     /// A escolheu o canal: os lados mudam o volume dele.
@@ -154,6 +168,11 @@ impl Hub {
                 screen,
                 audio,
                 mixer: mixer::Mixer::default(),
+                quick: quick::Quick::default(),
+                panel: None,
+                armed: true,
+                rejected: false,
+                expiring: None,
                 level: None,
                 editing: false,
                 capturing: false,
@@ -201,6 +220,15 @@ impl Hub {
     /// Passa a esperar a nova tecla de um atalho.
     pub fn record(&mut self, target: Option<(HubAction, bool)>, cx: &mut Context<Self>) {
         self.recording = target;
+        self.armed = self.pad.held.is_empty();
+        self.rejected = false;
+        self.expiring = target.map(|_| {
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(RECORD_TIMEOUT).await;
+                // A falha só ocorre se o HUB já foi destruído.
+                let _ = this.update(cx, |this, cx| this.record(None, cx));
+            })
+        });
         self.pad_chord = Chord::default();
         self.key_chord = Chord::default();
         self.sync_block();
@@ -244,6 +272,8 @@ impl Hub {
                     // Esc sempre sai: da gravação ou do HUB.
                     if self.recording.is_some() {
                         self.record(None, cx);
+                    } else if self.panel.is_some() {
+                        self.close_panel(cx);
                     } else if self.menu.is_some() {
                         self.close_menu(cx);
                     } else {
@@ -253,8 +283,19 @@ impl Hub {
                 }
                 let done = if down {
                     self.key_chord.press(key);
+                    let held = self.key_chord.held().to_vec();
+                    if self.volume_pressed(
+                        Binding {
+                            keys: held,
+                            pad: Vec::new(),
+                        },
+                        cx,
+                    ) {
+                        self.key_chord.consume();
+                    }
                     None
                 } else {
+                    self.release_volume();
                     self.key_chord.release(key)
                 };
                 if let Some(keys) = done {
@@ -274,8 +315,18 @@ impl Hub {
                 if let Some(keyboard) = &mut self.keyboard {
                     keyboard.combine(combining);
                 }
-                if let Some(pad) = self.pad_chord.update(&held) {
+                if self.recording.is_some() && !self.armed {
+                    self.armed = held.is_empty();
+                } else if let Some(pad) = self.pad_chord.update(&held) {
                     self.chord(Binding::pad(&pad), cx);
+                }
+                // Volume age ao apertar e repete enquanto segurado.
+                if held != before.held {
+                    if self.volume_pressed(Binding::pad(&held), cx) {
+                        self.pad_chord.consume();
+                    } else {
+                        self.release_volume();
+                    }
                 }
                 // Com Guide apertado, é um atalho em andamento.
                 if self.recording.is_none() && !self.pad.holds(PadButton::Guide) {
@@ -325,10 +376,51 @@ impl Hub {
         }
     }
 
+    /// Se o que está apertado é um atalho de volume, age já.
+    fn volume_pressed(&mut self, held: Binding, cx: &mut Context<Self>) -> bool {
+        if self.recording.is_some() {
+            return false;
+        }
+        match Settings::preferences(cx).shortcuts.action(&held) {
+            Some(action) if quick::is_volume(action) => {
+                self.hold_volume(action, cx);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Abre o HUB com a grade ou o mixer marcado; de novo, fecha.
+    fn open_at(&mut self, mixer: bool, cx: &mut Context<Self>) {
+        let there = if mixer {
+            self.level.is_some()
+        } else {
+            self.tile.is_some()
+        };
+        if self.open && there {
+            self.close(cx);
+            return;
+        }
+        if !self.open {
+            self.toggle_hub(cx);
+        }
+        self.option = None;
+        self.chip = None;
+        self.menu = None;
+        self.editing = false;
+        self.tile = (!mixer).then_some(0);
+        self.level = mixer.then_some(0);
+        cx.notify();
+    }
+
     fn chord(&mut self, binding: Binding, cx: &mut Context<Self>) {
         if let Some((action, secondary)) = self.recording {
-            Settings::set_shortcut(action, secondary, binding, cx);
+            let refused = binding.is_navigation_alone();
+            if !refused {
+                Settings::set_shortcut(action, secondary, binding, cx);
+            }
             self.record(None, cx);
+            self.rejected = refused;
             return;
         }
         let action = Settings::preferences(cx).shortcuts.action(&binding);
@@ -339,7 +431,18 @@ impl Hub {
             Some(HubAction::Hub) => self.toggle_hub(cx),
             Some(HubAction::Keyboard) => self.toggle_keyboard(cx),
             Some(HubAction::Cursor) => self.toggle_cursor(cx),
-            None => {}
+            Some(HubAction::Grid) => self.open_at(false, cx),
+            Some(HubAction::Mixer) => self.open_at(true, cx),
+            Some(HubAction::CloseApp) => self.close_app(cx),
+            Some(HubAction::SwitchApp) => self.switch_app(cx),
+            // Os de volume já agiram ao apertar.
+            Some(
+                HubAction::VolumeUp
+                | HubAction::VolumeDown
+                | HubAction::AppVolumeUp
+                | HubAction::AppVolumeDown,
+            )
+            | None => {}
         }
     }
 
@@ -398,6 +501,7 @@ impl Hub {
         self.open = false;
         self.tile = None;
         self.grid.clear(cx);
+        self.panel = None;
         self.mixer.clear(cx);
         self.level = None;
         self.menu = None;
@@ -411,6 +515,16 @@ impl Hub {
     /// Um botão que acabou de ser apertado, com o HUB ou o teclado na tela.
     fn pressed(&mut self, button: PadButton, cx: &mut Context<Self>) {
         if !self.showing() {
+            return;
+        }
+        if self.panel.is_some() {
+            match self.held_of(button) {
+                Some(held) => {
+                    self.repeating = Some((held, Instant::now() + REPEAT_AFTER));
+                    self.repeat(held, cx);
+                }
+                None => self.panel_button(button, cx),
+            }
             return;
         }
         // Com o popup aberto, só ele responde.
@@ -495,6 +609,15 @@ impl Hub {
     }
 
     fn held_of(&self, button: PadButton) -> Option<Held> {
+        if self.panel.is_some() {
+            return Some(Held::Move(match button {
+                PadButton::Up => Direction::Up,
+                PadButton::Down => Direction::Down,
+                PadButton::Left => Direction::Left,
+                PadButton::Right => Direction::Right,
+                _ => return None,
+            }));
+        }
         if self.menu.is_some() && !matches!(button, PadButton::Up | PadButton::Down) {
             return None;
         }
@@ -513,7 +636,8 @@ impl Hub {
 
     /// O que está segurado agora: um botão ou o analógico esquerdo.
     fn holding(&self) -> Option<Held> {
-        if !self.showing() || self.pad.holds(PadButton::Guide) {
+        // Gravando, os botões são a escolha, e não navegação.
+        if !self.showing() || self.pad.holds(PadButton::Guide) || self.recording.is_some() {
             return None;
         }
         let stick = self.pad.left;
@@ -596,6 +720,11 @@ impl Hub {
 
     /// De cima para baixo: as opções, a grade de janelas e o teclado.
     fn navigate(&mut self, direction: Direction, cx: &App) {
+        if let Some(panel) = &mut self.panel {
+            self.rejected = false;
+            panel.step(direction);
+            return;
+        }
         if let Some(menu) = &mut self.menu {
             menu.step(direction);
             return;
@@ -775,13 +904,15 @@ impl Hub {
         cx.notify();
     }
 
-    /// Uma das opções do alto: teclado, cursor, print, configurações ou fechar.
+    /// Uma das opções do alto: teclado, cursor, print, atalhos, configurações ou
+    /// fechar.
     fn choose(&mut self, option: usize, cx: &mut Context<Self>) {
         match option {
             0 => self.toggle_keyboard(cx),
             1 => self.toggle_cursor(cx),
             2 => self.take_screenshot(cx),
-            3 => {
+            3 => self.open_panel(cx),
+            4 => {
                 self.close(cx);
                 cx.emit(OpenSettings);
             }
@@ -966,7 +1097,7 @@ fn open_hub(
     match opened {
         Ok(window) => {
             match window.update(cx, |_, window, _| native_window(window)) {
-                Ok(Some(id)) => system.overlay(id, area),
+                Ok(Some(id)) => system.overlay(id, area, false),
                 _ => wc_core::log!("o HUB abriu sem ficar por cima das outras janelas"),
             }
             Some((window, full))
@@ -993,7 +1124,7 @@ fn overlay_options(area: Screen) -> WindowOptions {
         is_resizable: false,
         is_minimizable: false,
         window_background: WindowBackgroundAppearance::Transparent,
-        app_id: Some("win-controlled".into()),
+        app_id: Some("WinControlled".into()),
         window_min_size: Some(size(px(1.), px(1.))),
         ..Default::default()
     }

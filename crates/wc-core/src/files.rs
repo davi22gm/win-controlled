@@ -39,7 +39,7 @@ mod tests {
 
     #[test]
     fn writing_replaces_the_file_and_spare_names_do_not_repeat() {
-        let dir = std::env::temp_dir().join(format!("win-controlled-files-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("WinControlled-files-{}", std::process::id()));
         let path = dir.join("a.toml");
         write_atomic(&path, "um").unwrap();
         write_atomic(&path, "dois").unwrap();

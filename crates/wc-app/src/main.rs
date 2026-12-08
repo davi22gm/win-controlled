@@ -29,6 +29,7 @@ use crate::{
 };
 
 fn main() -> ExitCode {
+    preferences::adopt_old_folder();
     let path = preferences::default_path();
     // O registro fica ao lado das preferências, e começa antes de tudo.
     match &path {

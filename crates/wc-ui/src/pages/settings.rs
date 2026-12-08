@@ -23,7 +23,7 @@ use crate::{
         popover, row_icon_button, scroll_area, select, switch,
     },
     files,
-    hub::Hub,
+    hub::{Hub, shortcuts},
     i18n::Strings,
     settings::Settings,
     theme::Palette,
@@ -100,6 +100,14 @@ impl Section {
                 strings.shortcut_hub,
                 strings.shortcut_keyboard,
                 strings.shortcut_cursor,
+                strings.shortcut_grid,
+                strings.shortcut_mixer,
+                strings.shortcut_volume_up,
+                strings.shortcut_volume_down,
+                strings.shortcut_app_volume_up,
+                strings.shortcut_app_volume_down,
+                strings.shortcut_close_app,
+                strings.shortcut_switch_app,
                 strings.shortcut_primary,
                 strings.shortcut_secondary,
                 strings.game_bar_title,
@@ -111,6 +119,8 @@ impl Section {
                 strings.recents_title,
                 strings.recents_body,
                 strings.shots_folder_title,
+                strings.fallback_title,
+                strings.fallback_body,
             ],
         }
     }
@@ -201,6 +211,7 @@ pub struct SettingsPage {
     autostart_flips: Flips,
     minimized_flips: Flips,
     tray_flips: Flips,
+    fallback_flips: Flips,
     recents_flips: Flips,
     game_bar_flips: Flips,
     /// A última mudança da Game Bar falhou.
@@ -236,6 +247,7 @@ impl SettingsPage {
             autostart_flips: Flips::default(),
             minimized_flips: Flips::default(),
             tray_flips: Flips::default(),
+            fallback_flips: Flips::default(),
             recents_flips: Flips::default(),
             game_bar_flips: Flips::default(),
             game_bar_failed: false,
@@ -291,6 +303,7 @@ impl SettingsPage {
         self.autostart_flips.animate = false;
         self.minimized_flips.animate = false;
         self.tray_flips.animate = false;
+        self.fallback_flips.animate = false;
         self.recents_flips.animate = false;
         self.game_bar_flips.animate = false;
         self.close_menu(cx);
@@ -335,7 +348,7 @@ impl SettingsPage {
 
     fn export_settings(&mut self, cx: &mut Context<Self>) {
         let text = backup::encode_settings(Settings::preferences(cx));
-        let saving = files::save("win-controlled-configuracoes.toml".into(), text, cx);
+        let saving = files::save("WinControlled-configuracoes.toml".into(), text, cx);
         self.importing = None;
         self.backup_notice = None;
         cx.spawn(async move |this, cx| {
@@ -516,6 +529,7 @@ impl SettingsPage {
             ))
             .child(self.render_recents(strings, colors, cx))
             .child(self.render_shots_folder(strings, colors, cx))
+            .child(self.render_fallback(strings, colors, cx))
     }
 
     fn choose_shots_folder(&mut self, cx: &mut Context<Self>) {
@@ -597,6 +611,36 @@ impl SettingsPage {
                         .child(shown),
                 )
                 .child(div().flex().gap(px(8.)).child(choose).child(reset)),
+        )
+    }
+
+    fn render_fallback(
+        &self,
+        strings: &'static Strings,
+        colors: Palette,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let on = Settings::preferences(cx).app_volume_falls_back;
+        let toggle = switch(
+            "volume-fallback-switch",
+            on,
+            true,
+            self.fallback_flips.animation(),
+            colors,
+            cx.listener(move |this, _, _, cx| {
+                this.fallback_flips.flip();
+                Settings::set_app_volume_falls_back(!on, cx);
+                cx.notify();
+            }),
+        );
+        setting_row(
+            strings.fallback_title,
+            strings.fallback_body,
+            None,
+            &self.query(cx),
+            &[],
+            colors,
+            div().flex_none().child(toggle),
         )
     }
 
@@ -717,7 +761,7 @@ impl SettingsPage {
     ) -> Div {
         let query = self.query(cx);
         let recording = Hub::global(cx).and_then(|hub| hub.read(cx).recording());
-        let shortcuts = Settings::preferences(cx).shortcuts.clone();
+        let keys_by_action = Settings::preferences(cx).shortcuts.clone();
 
         let heading = |label: &'static str| {
             div()
@@ -737,14 +781,21 @@ impl SettingsPage {
             .into_iter()
             .enumerate()
             .map(|(row, action)| {
-                let (title, body) = match action {
-                    HubAction::Hub => (strings.shortcut_hub, strings.shortcut_hub_body),
-                    HubAction::Keyboard => {
-                        (strings.shortcut_keyboard, strings.shortcut_keyboard_body)
-                    }
-                    HubAction::Cursor => (strings.shortcut_cursor, strings.shortcut_cursor_body),
+                let title = shortcuts::title(action, strings);
+                let body = match action {
+                    HubAction::Hub => strings.shortcut_hub_body,
+                    HubAction::Keyboard => strings.shortcut_keyboard_body,
+                    HubAction::Cursor => strings.shortcut_cursor_body,
+                    HubAction::Grid => strings.shortcut_grid_body,
+                    HubAction::Mixer => strings.shortcut_mixer_body,
+                    HubAction::VolumeUp => strings.shortcut_volume_up_body,
+                    HubAction::VolumeDown => strings.shortcut_volume_down_body,
+                    HubAction::AppVolumeUp => strings.shortcut_app_volume_up_body,
+                    HubAction::AppVolumeDown => strings.shortcut_app_volume_down_body,
+                    HubAction::CloseApp => strings.shortcut_close_app_body,
+                    HubAction::SwitchApp => strings.shortcut_switch_app_body,
                 };
-                let slots = shortcuts.slots(action);
+                let slots = keys_by_action.slots(action);
                 let keys = [(false, &slots.primary), (true, &slots.secondary)].map(
                     |(secondary, binding)| {
                         let id = row * 2 + usize::from(secondary);
@@ -1306,8 +1357,8 @@ mod tests {
         let strings = Language::PortugueseBrazil.strings();
 
         assert_eq!(found("", strings), Section::ALL);
-        assert_eq!(found("atalho", strings), [Section::Shortcuts]);
-        assert_eq!(found("app", strings), [Section::General]);
+        assert_eq!(found("atalho", strings), [Section::Shortcuts, Section::Hub]);
+        assert_eq!(found("app", strings), Section::ALL);
         // Só no conteúdo, e sem o acento.
         assert_eq!(found("navegacao", strings), [Section::General]);
         assert!(found("disco", strings).is_empty());

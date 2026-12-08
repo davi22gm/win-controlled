@@ -26,7 +26,7 @@ pub use sidebar::{nav_tab, sidebar_item};
 pub use slider::slider;
 pub use switch::switch;
 pub use text_input::{TextInput, TextInputEvent, bind_keys as bind_text_input_keys};
-pub use title_bar::{title_bar_button, window_controls};
+pub use title_bar::{dialog_controls, title_bar_button, window_controls};
 pub use tooltip::Tooltip;
 
 /// Altura da barra de título.

@@ -1,4 +1,4 @@
-//! Interface do Win-Controlled.
+//! Interface do WinControlled.
 //!
 //! A única entrada pública é [`run`], que abre a janela principal e bloqueia até
 //! o app ser encerrado.
@@ -9,6 +9,7 @@ mod components;
 mod files;
 mod hub;
 mod i18n;
+pub mod kit;
 mod pages;
 mod settings;
 mod shell;
@@ -38,7 +39,7 @@ use wc_core::{
 
 use crate::{assets::Assets, settings::Settings, shell::Shell};
 
-pub const APP_NAME: &str = "Win-Controlled";
+pub const APP_NAME: &str = "WinControlled";
 
 /// Ligação da interface com a área de trabalho do sistema.
 pub struct DesktopLink {
@@ -122,7 +123,7 @@ fn open_main_window(
             ..Default::default()
         }),
         window_min_size: Some(size(px(MIN_SIZE.0), px(MIN_SIZE.1))),
-        app_id: Some("win-controlled".into()),
+        app_id: Some("WinControlled".into()),
         ..Default::default()
     };
 

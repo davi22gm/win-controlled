@@ -100,7 +100,7 @@ impl HubView {
         div()
             .id(("hub-option", index))
             .relative()
-            .w(px(168.))
+            .w(px(148.))
             .h(px(96.))
             .flex()
             .flex_col()
@@ -416,17 +416,25 @@ impl Render for HubView {
                 ))
                 .child(self.option(
                     3,
-                    IconName::Settings,
-                    strings.nav_settings,
+                    IconName::Keyboard,
+                    strings.nav_shortcuts,
                     option == Some(3),
                     false,
                     colors,
                 ))
                 .child(self.option(
                     4,
+                    IconName::Settings,
+                    strings.nav_settings,
+                    option == Some(4),
+                    false,
+                    colors,
+                ))
+                .child(self.option(
+                    5,
                     IconName::Close,
                     strings.hub_close,
-                    option == Some(4),
+                    option == Some(5),
                     false,
                     colors,
                 ))
@@ -525,6 +533,10 @@ impl Render for HubView {
                 .child(div().flex_1().min_w_0().children(tips))
                 .children(volume_tips)
         });
+        let panel = hub
+            .panel
+            .as_ref()
+            .map(|panel| self.shortcuts(panel, hub.recording, hub.rejected, strings, colors, cx));
         let popup = hub
             .menu
             .as_ref()
@@ -574,5 +586,6 @@ impl Render for HubView {
                     .children(board),
             )
             .children(popup)
+            .children(panel)
     }
 }

@@ -10,7 +10,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-pub const FILE_NAME: &str = "win-controlled.log";
+pub const FILE_NAME: &str = "WinControlled.log";
 /// Ao passar disto, o registro vira `.log.old` e outro é começado.
 const MAX_BYTES: u64 = 512 * 1024;
 
@@ -45,7 +45,7 @@ pub fn init(path: PathBuf) {
 
 pub fn write(message: fmt::Arguments<'_>) {
     // Sem console, a escrita falha e é ignorada.
-    let _ = writeln!(io::stderr(), "win-controlled: {message}");
+    let _ = writeln!(io::stderr(), "WinControlled: {message}");
     record(message);
 }
 
@@ -59,10 +59,7 @@ fn record(message: fmt::Arguments<'_>) {
         .map_or(0, |elapsed| elapsed.as_secs());
     if let Err(error) = append(path, &format!("{} {message}\n", timestamp(seconds))) {
         // Não há outro lugar onde registrar.
-        let _ = writeln!(
-            io::stderr(),
-            "win-controlled: registro não gravado: {error}"
-        );
+        let _ = writeln!(io::stderr(), "WinControlled: registro não gravado: {error}");
     }
 }
 
@@ -123,7 +120,7 @@ mod tests {
 
     #[test]
     fn a_full_log_is_set_aside() {
-        let dir = std::env::temp_dir().join(format!("win-controlled-log-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("WinControlled-log-{}", std::process::id()));
         let path = dir.join(FILE_NAME);
         append(&path, &"x".repeat(MAX_BYTES as usize)).unwrap();
         append(&path, "novo\n").unwrap();

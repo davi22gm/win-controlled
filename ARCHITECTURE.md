@@ -1,4 +1,4 @@
-# Arquitetura do Win-Controlled
+# Arquitetura do WinControlled
 
 ## Princípios
 
@@ -16,7 +16,7 @@ win-controlled/
 └─ crates/
    ├─ wc-core/  domínio puro: preferências, persistência, traits Autostart e Tray
    ├─ wc-ui/    interface GPUI: shell, páginas, componentes, tema, idiomas
-   └─ wc-app/   executável `win-controlled`: bandeja, instância única, autostart, ícone
+   └─ wc-app/   executável `WinControlled`: bandeja, instância única, autostart, ícone
 ```
 
 `wc-app` liga os demais; `wc-ui` depende só de `wc-core`. A base veio
@@ -70,14 +70,14 @@ do GPUI Kit, não da Zed Industries). Para atualizar, suba junto o `channel` em
   `silenced_controllers` e confirma o estado antes de mostrá-lo. Sem driver de
   terceiros; a desvantagem é que o próprio app também deixa de ler o controle
   enquanto ele está silenciado.
-- **Preferências:** `%APPDATA%\Win-Controlled\settings.toml`, ou o diretório em
+- **Preferências:** `%APPDATA%\WinControlled\settings.toml`, ou o diretório em
   `WIN_CONTROLLED_CONFIG_DIR`. Gravação atômica em thread própria.
-- **Iniciar com o Windows:** valor `Win-Controlled` em
+- **Iniciar com o Windows:** valor `WinControlled` em
   `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, com `--autostart`. Não é
   gravado nas preferências: quem manda é o Windows.
 - **Bandeja:** `Shell_NotifyIconW` em thread própria. Sem o ícone, a janela nunca
   é escondida.
-- **Instância única:** evento nomeado `Local\Win-Controlled.Open`.
+- **Instância única:** evento nomeado `Local\WinControlled.Open`.
 - `unsafe` é negado no workspace; as exceções têm a justificativa no local.
 
 ## Planejado
@@ -87,4 +87,3 @@ do GPUI Kit, não da Zed Industries). Para atualizar, suba junto o `channel` em
 | Perfil nativo do 8BitDo | Futuro. Hoje os perfis são locais do app. |
 | Remapeamento e vibração | Futuro. |
 | Atalhos | A seção existe em Configurações, sem lógica. |
-| Instalador | No estilo do app. |

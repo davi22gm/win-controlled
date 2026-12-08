@@ -1,0 +1,27 @@
+[package]
+name = "wc-setup"
+description = "Instalador e desinstalador do WinControlled."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "WinControlled-setup"
+path = "src/main.rs"
+
+[target.'cfg(windows)'.dependencies]
+wc-core.workspace = true
+wc-ui.workspace = true
+gpui.workspace = true
+gpui_platform.workspace = true
+sys-locale.workspace = true
+async-channel.workspace = true
+windows.workspace = true
+windows-registry.workspace = true
+
+[build-dependencies]
+embed-resource.workspace = true
+
+[lints]
+workspace = true

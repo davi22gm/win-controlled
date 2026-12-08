@@ -30,7 +30,7 @@ use windows::{
 };
 
 /// `Local\` limita o nome à sessão do usuário.
-const NAME: &str = r"Local\Win-Controlled.Open";
+const NAME: &str = r"Local\WinControlled.Open";
 
 /// O resultado de [`claim`].
 pub enum Instance {
@@ -149,7 +149,7 @@ mod tests {
 
     /// Um nome próprio por teste, para não afetar o app aberto.
     fn name(test: &str) -> String {
-        format!(r"Local\Win-Controlled.test-{}-{test}", std::process::id())
+        format!(r"Local\WinControlled.test-{}-{test}", std::process::id())
     }
 
     fn next(requests: &Receiver<AppRequest>) -> Option<AppRequest> {

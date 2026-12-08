@@ -7,7 +7,8 @@ use serde::{Deserialize, Serialize};
 use crate::{controller::Controller, hub::Shortcuts, profile::ControllerProfiles, recent::Recent};
 
 pub use store::{
-    CONFIG_DIR_ENV, PreferencesWriter, StoreError, default_path, load, load_or_default, save,
+    CONFIG_DIR_ENV, PreferencesWriter, StoreError, adopt_old_folder, default_path, load,
+    load_or_default, save,
 };
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -104,8 +105,10 @@ pub struct Preferences {
     pub recent_suggestions: bool,
     /// Palavras e combinações usadas no teclado virtual, a mais nova primeiro.
     pub recents: Vec<Recent>,
-    /// Onde os prints são salvos; sem ela, `Imagens\Win-Controlled`.
+    /// Onde os prints são salvos; sem ela, `Imagens\WinControlled`.
     pub screenshots_dir: Option<std::path::PathBuf>,
+    /// Sem programa em foco, o volume "do app" muda o geral.
+    pub app_volume_falls_back: bool,
     /// Os atalhos do HUB.
     pub shortcuts: Shortcuts,
     /// A última posição da janela; `None` até ela ser aberta pela primeira vez.
@@ -131,6 +134,7 @@ impl Default for Preferences {
             recent_suggestions: true,
             recents: Vec::new(),
             screenshots_dir: None,
+            app_volume_falls_back: true,
             shortcuts: Shortcuts::default(),
             window: None,
         }

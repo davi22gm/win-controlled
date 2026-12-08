@@ -5150,6 +5150,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "wc-setup"
+version = "0.1.0"
+dependencies = [
+ "async-channel",
+ "embed-resource",
+ "gpui-pre",
+ "gpui-pre-platform",
+ "sys-locale",
+ "wc-core",
+ "wc-ui",
+ "windows 0.62.2",
+ "windows-registry",
+]
+
+[[package]]
 name = "wc-ui"
 version = "0.1.0"
 dependencies = [

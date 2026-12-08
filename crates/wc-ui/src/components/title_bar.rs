@@ -58,6 +58,21 @@ pub fn window_controls(window: &Window, colors: Palette) -> Div {
         .child(close_control(colors))
 }
 
+/// Só minimizar e fechar, para uma janela de tamanho fixo.
+pub fn dialog_controls(colors: Palette) -> Div {
+    div()
+        .flex()
+        .h_full()
+        .child(control(
+            "window-minimize",
+            IconName::Minimize,
+            WindowControlArea::Min,
+            colors.hover,
+            colors.text_secondary,
+        ))
+        .child(close_control(colors))
+}
+
 fn control(
     id: &'static str,
     name: IconName,

@@ -33,6 +33,13 @@ pub trait Windows: Send + Sync {
     fn list(&self) -> Vec<OpenWindow>;
     /// `None` se a janela não pode ser desenhada, como uma minimizada.
     fn thumbnail(&self, id: isize, width: u32, height: u32) -> Option<Thumbnail>;
+    /// A janela de programa em primeiro plano, se houver uma.
+    fn foreground(&self) -> Option<OpenWindow>;
+    /// A que estava em foco antes da atual.
+    fn previous(&self) -> Option<isize>;
+    fn exists(&self, id: isize) -> bool;
+    /// O nome do programa dono da janela.
+    fn program(&self, id: isize) -> Option<String>;
     /// Traz a janela para a frente.
     fn activate(&self, id: isize);
     /// Pede à janela que feche, como o X dela: o programa pode perguntar se salva.

@@ -35,10 +35,11 @@ use windows::Win32::{
         },
         WindowsAndMessaging::{
             CallNextHookEx, GWL_EXSTYLE, GWL_STYLE, GetForegroundWindow, GetMessageW,
-            GetWindowLongPtrW, HWND_TOPMOST, KBDLLHOOKSTRUCT, LLKHF_INJECTED, MSG,
-            SWP_FRAMECHANGED, SWP_NOACTIVATE, SetWindowLongPtrW, SetWindowPos, SetWindowsHookExW,
-            WH_KEYBOARD_LL, WM_KEYDOWN, WM_SYSKEYDOWN, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
-            WS_POPUP, WS_VISIBLE,
+            GetWindowLongPtrW, HWND_TOPMOST, KBDLLHOOKSTRUCT, LLKHF_INJECTED, LWA_ALPHA, MSG,
+            SWP_FRAMECHANGED, SWP_NOACTIVATE, SetLayeredWindowAttributes, SetWindowLongPtrW,
+            SetWindowPos, SetWindowsHookExW, WH_KEYBOARD_LL, WM_KEYDOWN, WM_SYSKEYDOWN,
+            WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_POPUP,
+            WS_VISIBLE,
         },
     },
 };
@@ -47,7 +48,7 @@ use windows::core::{PCSTR, w};
 
 use crate::{
     controllers::{DeviceWatch, WindowsControllers, is_busy},
-    cursor, gamebar, input,
+    cursor, gamebar, input, windows_list,
 };
 
 /// Intervalo da leitura dos controles.
@@ -260,6 +261,7 @@ fn watch_keyboard() {
         wc_core::log!("sem atalhos de teclado: {error}");
         return;
     }
+    windows_list::follow_focus();
     let mut message = MSG::default();
     // SAFETY: o ponteiro vale durante a chamada.
     while unsafe { GetMessageW(&mut message, None, 0, 0) }.as_bool() {}
@@ -489,14 +491,24 @@ impl HubSystem for WindowsHub {
         }
     }
 
-    fn overlay(&self, id: WindowId, area: Screen) {
+    fn overlay(&self, id: WindowId, area: Screen, click_through: bool) {
         let handle = window(id);
         // SAFETY: a janela é do próprio app; uma falha não tem efeito além dela.
         unsafe {
             SetWindowLongPtrW(handle, GWL_STYLE, (WS_POPUP.0 | WS_VISIBLE.0) as isize);
-            let style = GetWindowLongPtrW(handle, GWL_EXSTYLE)
+            let mut style = GetWindowLongPtrW(handle, GWL_EXSTYLE)
                 | (WS_EX_NOACTIVATE.0 | WS_EX_TOOLWINDOW.0) as isize;
+            if click_through {
+                style |= (WS_EX_LAYERED.0 | WS_EX_TRANSPARENT.0) as isize;
+            }
             SetWindowLongPtrW(handle, GWL_EXSTYLE, style);
+            // Sem isto, uma janela em camadas não é mostrada.
+            if click_through
+                && let Err(error) =
+                    SetLayeredWindowAttributes(handle, Default::default(), u8::MAX, LWA_ALPHA)
+            {
+                wc_core::log!("o aviso pode não aparecer: {error}");
+            }
             if let Err(error) = SetWindowPos(
                 handle,
                 Some(HWND_TOPMOST),

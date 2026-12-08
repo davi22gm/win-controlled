@@ -20,7 +20,27 @@ use crate::files;
 /// instalações portáteis).
 pub const CONFIG_DIR_ENV: &str = "WIN_CONTROLLED_CONFIG_DIR";
 
-const APP_DIR: &str = "Win-Controlled";
+const APP_DIR: &str = "WinControlled";
+/// O nome usado antes; a pasta dele é renomeada na primeira abertura.
+const OLD_APP_DIR: &str = "Win-Controlled";
+
+/// Traz a pasta do nome antigo, se a nova ainda não existe. Em `appdata`.
+fn adopt(appdata: &Path) -> io::Result<()> {
+    let (old, new) = (appdata.join(OLD_APP_DIR), appdata.join(APP_DIR));
+    if old.is_dir() && !new.exists() {
+        fs::rename(old, new)?;
+    }
+    Ok(())
+}
+
+/// Chamada uma vez, antes de ler as preferências.
+pub fn adopt_old_folder() {
+    if let Some(appdata) = env::var_os("APPDATA")
+        && let Err(error) = adopt(Path::new(&appdata))
+    {
+        crate::log!("as preferências antigas não foram trazidas: {error}");
+    }
+}
 const FILE_NAME: &str = "settings.toml";
 /// A versão do formato do arquivo. Suba quando uma mudança fizer uma versão
 /// anterior do app perder dados ao regravá-lo.
@@ -59,7 +79,7 @@ impl From<io::Error> for StoreError {
     }
 }
 
-/// `%APPDATA%\Win-Controlled\settings.toml`, ou o diretório definido em
+/// `%APPDATA%\WinControlled\settings.toml`, ou o diretório definido em
 /// [`CONFIG_DIR_ENV`]. `None` se o sistema não informar nenhum dos dois.
 pub fn default_path() -> Option<PathBuf> {
     let dir = match env::var_os(CONFIG_DIR_ENV).filter(|value| !value.is_empty()) {
@@ -280,7 +300,7 @@ mod tests {
         fn new() -> Self {
             static NEXT: AtomicUsize = AtomicUsize::new(0);
             let path = env::temp_dir().join(format!(
-                "win-controlled-test-{}-{}",
+                "WinControlled-test-{}-{}",
                 std::process::id(),
                 NEXT.fetch_add(1, Ordering::Relaxed)
             ));
@@ -316,6 +336,7 @@ mod tests {
                 ..Default::default()
             }],
             screenshots_dir: Some(PathBuf::from(r"D:\Prints")),
+            app_volume_falls_back: false,
             shortcuts: {
                 let mut shortcuts = crate::hub::Shortcuts::default();
                 shortcuts.hub.primary = Default::default();
@@ -345,6 +366,21 @@ mod tests {
                 maximized: true,
             }),
         }
+    }
+
+    #[test]
+    fn the_old_folder_is_adopted_only_when_there_is_no_new_one() {
+        let temp = TempDir::new();
+        let appdata = temp.file().parent().unwrap().to_path_buf();
+        fs::create_dir_all(appdata.join(OLD_APP_DIR)).unwrap();
+        fs::write(appdata.join(OLD_APP_DIR).join(FILE_NAME), "antigo").unwrap();
+        adopt(&appdata).unwrap();
+        let moved = appdata.join(APP_DIR).join(FILE_NAME);
+        assert_eq!(fs::read_to_string(&moved).unwrap(), "antigo");
+
+        fs::create_dir_all(appdata.join(OLD_APP_DIR)).unwrap();
+        adopt(&appdata).unwrap();
+        assert!(appdata.join(OLD_APP_DIR).is_dir());
     }
 
     #[test]

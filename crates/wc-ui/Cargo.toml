@@ -1,6 +1,6 @@
 [package]
 name = "wc-ui"
-description = "Interface do Win-Controlled construída com GPUI."
+description = "Interface do WinControlled construída com GPUI."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

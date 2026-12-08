@@ -21,6 +21,8 @@ const REFRESH: Duration = Duration::from_millis(1500);
 #[derive(Default)]
 pub struct Grid {
     pub windows: Vec<OpenWindow>,
+    /// A janela em primeiro plano; o HUB não toma o foco dela.
+    focused: Option<isize>,
     pictures: HashMap<isize, Arc<RenderImage>>,
     pub columns: usize,
     pub scroll: ScrollHandle,
@@ -33,6 +35,7 @@ impl Grid {
     pub fn clear(&mut self, cx: &mut Context<Hub>) {
         self.reading = None;
         self.windows.clear();
+        self.focused = None;
         for (_, picture) in self.pictures.drain() {
             cx.drop_image(picture, None);
         }
@@ -86,6 +89,11 @@ impl Hub {
             .tile
             .and_then(|at| self.grid.windows.get(at))
             .map(|window| window.id);
+        let focused = self.windows.foreground().map(|window| window.id);
+        if self.grid.focused != focused {
+            self.grid.focused = focused;
+            cx.notify();
+        }
         if self.grid.windows != windows {
             let gone: Vec<isize> = self
                 .grid
@@ -222,8 +230,28 @@ impl HubView {
                         }),
                 ),
             });
+        let focused = grid.focused == Some(window.id);
+        let badge = focused.then(|| {
+            div()
+                .absolute()
+                .top(px(14.))
+                .left(px(14.))
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .px(px(8.))
+                .py(px(2.))
+                .rounded_full()
+                .bg(colors.success)
+                .text_color(gpui::white())
+                .text_size(px(11.))
+                .font_weight(gpui::FontWeight::BOLD)
+                .child(div().size(px(6.)).rounded_full().bg(gpui::white()))
+                .child(strings.hub_focused)
+        });
         div()
             .id(("hub-window", at))
+            .relative()
             .w(px(CARD_WIDTH))
             .flex_none()
             .p(px(8.))
@@ -232,7 +260,13 @@ impl HubView {
             .gap(px(6.))
             .rounded(px(14.))
             .border_3()
-            .border_color(if chosen { colors.accent } else { colors.border })
+            .border_color(if chosen {
+                colors.accent
+            } else if focused {
+                colors.success
+            } else {
+                colors.border
+            })
             .bg(if chosen {
                 colors.selected
             } else {
@@ -253,5 +287,7 @@ impl HubView {
                     .text_color(colors.text_muted)
                     .child(window.app.clone()),
             )
+            // Por último, por cima da miniatura.
+            .children(badge)
     }
 }

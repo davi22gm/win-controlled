@@ -185,6 +185,17 @@ impl Binding {
         binding
     }
 
+    /// A, B, X, Y ou uma direção sozinhos: são usados para navegar, e como atalho
+    /// disparariam a toda hora.
+    pub fn is_navigation_alone(&self) -> bool {
+        use PadButton::{A, B, Down, Left, Right, Up, X, Y};
+        self.keys.is_empty()
+            && matches!(
+                self.pad.as_slice(),
+                [A | B | X | Y | Up | Down | Left | Right]
+            )
+    }
+
     pub fn is_empty(&self) -> bool {
         self.keys.is_empty() && self.pad.is_empty()
     }
@@ -212,10 +223,30 @@ pub enum HubAction {
     Hub,
     Keyboard,
     Cursor,
+    Grid,
+    Mixer,
+    VolumeUp,
+    VolumeDown,
+    AppVolumeUp,
+    AppVolumeDown,
+    CloseApp,
+    SwitchApp,
 }
 
 impl HubAction {
-    pub const ALL: [Self; 3] = [Self::Hub, Self::Keyboard, Self::Cursor];
+    pub const ALL: [Self; 11] = [
+        Self::Hub,
+        Self::Keyboard,
+        Self::Cursor,
+        Self::Grid,
+        Self::Mixer,
+        Self::VolumeUp,
+        Self::VolumeDown,
+        Self::AppVolumeUp,
+        Self::AppVolumeDown,
+        Self::CloseApp,
+        Self::SwitchApp,
+    ];
 }
 
 /// A tecla primária e a secundária de uma ação.
@@ -232,6 +263,14 @@ pub struct Shortcuts {
     pub hub: Slots,
     pub keyboard: Slots,
     pub cursor: Slots,
+    pub grid: Slots,
+    pub mixer: Slots,
+    pub volume_up: Slots,
+    pub volume_down: Slots,
+    pub app_volume_up: Slots,
+    pub app_volume_down: Slots,
+    pub close_app: Slots,
+    pub switch_app: Slots,
 }
 
 impl Default for Shortcuts {
@@ -244,6 +283,15 @@ impl Default for Shortcuts {
             hub: only(&[PadButton::Guide]),
             keyboard: only(&[PadButton::Guide, PadButton::LT]),
             cursor: only(&[PadButton::Guide, PadButton::RT]),
+            // As demais começam sem tecla.
+            grid: Slots::default(),
+            mixer: Slots::default(),
+            volume_up: Slots::default(),
+            volume_down: Slots::default(),
+            app_volume_up: Slots::default(),
+            app_volume_down: Slots::default(),
+            close_app: Slots::default(),
+            switch_app: Slots::default(),
         }
     }
 }
@@ -254,24 +302,45 @@ impl Shortcuts {
             HubAction::Hub => &self.hub,
             HubAction::Keyboard => &self.keyboard,
             HubAction::Cursor => &self.cursor,
+            HubAction::Grid => &self.grid,
+            HubAction::Mixer => &self.mixer,
+            HubAction::VolumeUp => &self.volume_up,
+            HubAction::VolumeDown => &self.volume_down,
+            HubAction::AppVolumeUp => &self.app_volume_up,
+            HubAction::AppVolumeDown => &self.app_volume_down,
+            HubAction::CloseApp => &self.close_app,
+            HubAction::SwitchApp => &self.switch_app,
+        }
+    }
+
+    fn slots_mut(&mut self, action: HubAction) -> &mut Slots {
+        match action {
+            HubAction::Hub => &mut self.hub,
+            HubAction::Keyboard => &mut self.keyboard,
+            HubAction::Cursor => &mut self.cursor,
+            HubAction::Grid => &mut self.grid,
+            HubAction::Mixer => &mut self.mixer,
+            HubAction::VolumeUp => &mut self.volume_up,
+            HubAction::VolumeDown => &mut self.volume_down,
+            HubAction::AppVolumeUp => &mut self.app_volume_up,
+            HubAction::AppVolumeDown => &mut self.app_volume_down,
+            HubAction::CloseApp => &mut self.close_app,
+            HubAction::SwitchApp => &mut self.switch_app,
         }
     }
 
     /// Define uma tecla. Ela sai de onde já estava: um conjunto faz uma coisa só.
     pub fn set(&mut self, action: HubAction, secondary: bool, binding: Binding) {
         let binding = binding.normalized();
-        for slots in [&mut self.hub, &mut self.keyboard, &mut self.cursor] {
+        for other in HubAction::ALL {
+            let slots = self.slots_mut(other);
             for slot in [&mut slots.primary, &mut slots.secondary] {
                 if slot.same(&binding) {
                     *slot = Binding::default();
                 }
             }
         }
-        let slots = match action {
-            HubAction::Hub => &mut self.hub,
-            HubAction::Keyboard => &mut self.keyboard,
-            HubAction::Cursor => &mut self.cursor,
-        };
+        let slots = self.slots_mut(action);
         if secondary {
             slots.secondary = binding;
         } else {
@@ -309,6 +378,16 @@ impl<T> Default for Chord<T> {
 }
 
 impl<T: PartialEq + Copy> Chord<T> {
+    /// O que está apertado agora.
+    pub fn held(&self) -> &[T] {
+        &self.held
+    }
+
+    /// O conjunto atual já agiu: soltar não faz mais nada.
+    pub fn consume(&mut self) {
+        self.spent = true;
+    }
+
     pub fn press(&mut self, item: T) {
         if !self.held.contains(&item) {
             self.held.push(item);
@@ -445,7 +524,8 @@ pub trait HubSystem {
     /// O monitor do programa em primeiro plano.
     fn screen(&self) -> Screen;
     /// Põe a janela por cima de tudo, sem tomar o foco, cobrindo a área dada.
-    fn overlay(&self, window: WindowId, area: Screen);
+    /// Com `click_through`, o mouse passa por ela.
+    fn overlay(&self, window: WindowId, area: Screen, click_through: bool);
     /// Uma vibração curta no controle `id` ou, sem ele, no último que teve um
     /// botão apertado. Os de `muted` não vibram.
     fn rumble(&self, id: Option<&str>, muted: &[String]);
@@ -460,6 +540,11 @@ mod tests {
 
     #[test]
     fn a_longer_chord_does_not_fire_the_shorter_one() {
+        let mut consumed = Chord::default();
+        consumed.press(Guide);
+        consumed.consume();
+        assert_eq!(consumed.release(Guide), None);
+
         let shortcuts = Shortcuts::default();
         let mut chord = Chord::default();
         let mut fired = Vec::new();
@@ -494,6 +579,28 @@ mod tests {
         assert_eq!(shortcuts.action(&Binding::pad(&[Guide])), None);
         shortcuts.set(HubAction::Cursor, false, Binding::pad(&[Guide, Select]));
         assert_eq!(shortcuts.cursor.primary.pad, [Guide, Select]);
+    }
+
+    #[test]
+    fn the_new_actions_start_without_keys_and_keep_one_owner() {
+        let mut shortcuts = Shortcuts::default();
+        for action in &HubAction::ALL[3..] {
+            let slots = shortcuts.slots(*action);
+            assert!(slots.primary.is_empty() && slots.secondary.is_empty());
+        }
+        let up = Binding::pad(&[PadButton::Select, PadButton::Up]);
+        shortcuts.set(HubAction::VolumeUp, false, up.clone());
+        shortcuts.set(HubAction::SwitchApp, true, up.clone());
+        assert!(shortcuts.volume_up.primary.is_empty());
+        assert_eq!(shortcuts.action(&up), Some(HubAction::SwitchApp));
+    }
+
+    #[test]
+    fn a_navigation_button_alone_is_not_a_shortcut() {
+        assert!(Binding::pad(&[PadButton::A]).is_navigation_alone());
+        assert!(Binding::pad(&[PadButton::Up]).is_navigation_alone());
+        assert!(!Binding::pad(&[Guide]).is_navigation_alone());
+        assert!(!Binding::pad(&[PadButton::Select, PadButton::A]).is_navigation_alone());
     }
 
     #[test]

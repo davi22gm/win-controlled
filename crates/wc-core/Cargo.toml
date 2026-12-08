@@ -1,6 +1,6 @@
 [package]
 name = "wc-core"
-description = "Domínio do Win-Controlled: preferências e contratos com o sistema. Sem dependência de UI ou de SO."
+description = "Domínio do WinControlled: preferências e contratos com o sistema. Sem dependência de UI ou de SO."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

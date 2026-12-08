@@ -12,7 +12,7 @@ const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 const APPROVED_KEY: &str =
     r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
 /// Nome da entrada nas duas chaves.
-const ENTRY: &str = "Win-Controlled";
+const ENTRY: &str = "WinControlled";
 /// Argumento da entrada, para o app saber que o Windows o abriu ao entrar.
 pub const AUTOSTART_FLAG: &str = "--autostart";
 /// Maior comando que o Windows aceita em uma entrada da chave `Run`.
@@ -157,8 +157,8 @@ mod tests {
 
     use super::*;
 
-    const COMMAND: &str = r#""C:\Apps\Win-Controlled\win-controlled.exe""#;
-    const ENTRY_LINE: &str = r#""C:\Apps\Win-Controlled\win-controlled.exe" --autostart"#;
+    const COMMAND: &str = r#""C:\Apps\WinControlled\WinControlled.exe""#;
+    const ENTRY_LINE: &str = r#""C:\Apps\WinControlled\WinControlled.exe" --autostart"#;
 
     /// Chaves descartáveis, para não mexer na inicialização real do Windows.
     struct Sandbox {
@@ -168,10 +168,7 @@ mod tests {
 
     impl Sandbox {
         fn new(name: &str) -> Self {
-            let root = format!(
-                r"Software\Win-Controlled-Test-{}-{name}",
-                std::process::id()
-            );
+            let root = format!(r"Software\WinControlled-Test-{}-{name}", std::process::id());
             let autostart = WindowsAutostart {
                 run_key: format!(r"{root}\Run"),
                 approved_key: format!(r"{root}\Approved"),
@@ -250,7 +247,7 @@ mod tests {
         CURRENT_USER
             .create(&autostart.run_key)
             .unwrap()
-            .set_string(ENTRY, r#""C:\Old\win-controlled.exe""#)
+            .set_string(ENTRY, r#""C:\Old\WinControlled.exe""#)
             .unwrap();
         assert!(!autostart.is_enabled().unwrap());
 

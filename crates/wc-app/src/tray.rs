@@ -55,7 +55,7 @@ const APP_ICON: usize = 1;
 const ICON_ID: u32 = 1;
 /// Mensagem com que o Windows avisa dos cliques no ícone.
 const CALLBACK: u32 = WM_APP + 1;
-const TOOLTIP: &str = "Win-Controlled";
+const TOOLTIP: &str = "WinControlled";
 
 const OPEN_ITEM: usize = 1;
 const QUIT_ITEM: usize = 2;
@@ -96,7 +96,7 @@ impl SystemTray {
         let shared = Arc::new(Shared {
             // Substituídos pela interface assim que ela abre.
             labels: Mutex::new(TrayLabels {
-                open: "Open Win-Controlled",
+                open: "Open WinControlled",
                 quit: "Quit",
             }),
             shown: AtomicBool::new(false),
@@ -253,7 +253,7 @@ fn create(requests: Sender<AppRequest>, shared: Arc<Shared>) -> windows::core::R
             taskbar_created: RegisterWindowMessageW(w!("TaskbarCreated")),
         }));
 
-        let class = w!("Win-Controlled.Tray");
+        let class = w!("WinControlled.Tray");
         let definition = WNDCLASSW {
             lpfnWndProc: Some(window_proc),
             hInstance: instance,
