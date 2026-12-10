@@ -131,6 +131,10 @@ pub struct Hub {
     flashed: Option<((usize, usize), Task<()>)>,
     /// A janela do HUB e se ela cobre o monitor.
     window: Option<(WindowHandle<HubView>, bool)>,
+    /// A janela do HUB está com o foco, para o jogo não receber o controle.
+    focused: bool,
+    /// A janela escolhida na grade, a trazer quando os botões forem soltos.
+    leaving: Option<isize>,
     repeating: Option<(Held, Instant)>,
     ticking: Option<Task<()>>,
     _events: Task<()>,
@@ -194,6 +198,8 @@ impl Hub {
                 clicking: [false; 2],
                 flashed: None,
                 window: None,
+                focused: false,
+                leaving: None,
                 repeating: None,
                 ticking: None,
                 _events: events,
@@ -238,6 +244,12 @@ impl Hub {
 
     fn showing(&self) -> bool {
         self.open || self.keyboard.is_some()
+    }
+
+    /// Com o teclado virtual aberto, o foco fica no programa que recebe o
+    /// texto.
+    fn wants_focus(&self) -> bool {
+        self.open && self.keyboard.is_none() && !self.capturing
     }
 
     /// Diz ao sistema o quanto ler: tudo com algo na tela, senão só os atalhos.
@@ -339,6 +351,11 @@ impl Hub {
                 self.sync_enter(&before, cx);
                 self.sync_clicks();
                 self.sync_ticking(cx);
+                // O foco esperava os botões serem soltos.
+                if self.focused && !self.wants_focus() && self.pad.held.is_empty() {
+                    let hub = cx.entity();
+                    cx.defer(move |cx| sync_windows(&hub, cx));
+                }
                 // As dicas do teclado acendem com os botões.
                 if self.showing() {
                     cx.notify();
@@ -451,6 +468,7 @@ impl Hub {
             self.close(cx);
         } else {
             self.open = true;
+            self.leaving = None;
             self.option = self.keyboard.is_none().then_some(0);
             self.tile = None;
             let screen = self.system.screen();
@@ -858,6 +876,13 @@ impl Hub {
         self.notice = None;
         self.refresh(cx);
         cx.spawn(async move |this, cx| {
+            // A janela só sai depois que os botões são soltos.
+            while this
+                .read_with(cx, |this, _| this.window.is_some())
+                .unwrap_or(false)
+            {
+                cx.background_executor().timer(TICK).await;
+            }
             cx.background_executor().timer(VANISH).await;
             let result = cx
                 .background_spawn(async move { screen.capture(area, &folder) })
@@ -1050,13 +1075,49 @@ fn clicking(down: bool, enabled: bool, pad: &PadState, trigger: PadButton) -> bo
     enabled && pad.holds(trigger) && (down || !pad.holds(PadButton::Guide))
 }
 
-/// Abre, troca ou fecha as janelas conforme o estado. Chamada fora de qualquer
-/// alteração do HUB.
+/// O que fazer com o foco.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Focus {
+    Take,
+    Return,
+    /// Devolver com um botão apertado entregaria o aperto ao jogo.
+    Wait,
+    Keep,
+}
+
+fn focus_step(focused: bool, wanted: bool, released: bool) -> Focus {
+    match (focused, wanted) {
+        (false, true) => Focus::Take,
+        (true, false) if released => Focus::Return,
+        (true, false) => Focus::Wait,
+        _ => Focus::Keep,
+    }
+}
+
+/// Abre, troca ou fecha as janelas conforme o estado, e move o foco. Chamada
+/// fora de qualquer alteração do HUB.
 fn sync_windows(hub: &Entity<Hub>, cx: &mut App) {
     let state = hub.read(cx);
     let system = Rc::clone(&state.system);
     let wanted = (state.showing() && !state.capturing).then_some(state.open);
     let current = state.window;
+    let focus = focus_step(
+        state.focused,
+        state.wants_focus(),
+        state.pad.held.is_empty(),
+    );
+    // Até lá, a janela continua na tela, com o foco.
+    if focus == Focus::Wait {
+        return;
+    }
+    let windows = Arc::clone(&state.windows);
+    if let Some(id) = hub.update(cx, |hub, _| hub.leaving.take()) {
+        windows.activate(id);
+    }
+    if focus == Focus::Return {
+        system.return_focus();
+        hub.update(cx, |hub, _| hub.focused = false);
+    }
 
     if current.map(|(_, full)| full) != wanted {
         if let Some((window, _)) = current {
@@ -1074,6 +1135,18 @@ fn sync_windows(hub: &Entity<Hub>, cx: &mut App) {
                 cx.notify();
             }
         });
+    }
+
+    if focus == Focus::Take
+        && let Some((window, _)) = hub.read(cx).window
+    {
+        match window.update(cx, |_, window, _| native_window(window)) {
+            Ok(Some(id)) => {
+                system.take_focus(id);
+                hub.update(cx, |hub, _| hub.focused = true);
+            }
+            _ => wc_core::log!("o HUB ficou sem o foco: o jogo ainda recebe o controle"),
+        }
     }
 }
 
@@ -1154,6 +1227,15 @@ mod tests {
         assert_eq!(run(&[&[start], &[]]), 1);
         assert_eq!(run(&[&[start], &[start, select], &[start], &[]]), 0);
         assert_eq!(run(&[&[select], &[select, start], &[select], &[]]), 0);
+    }
+
+    #[test]
+    fn the_focus_only_returns_with_the_buttons_released() {
+        assert_eq!(focus_step(false, true, false), Focus::Take);
+        assert_eq!(focus_step(true, false, false), Focus::Wait);
+        assert_eq!(focus_step(true, false, true), Focus::Return);
+        assert_eq!(focus_step(true, true, true), Focus::Keep);
+        assert_eq!(focus_step(false, false, true), Focus::Keep);
     }
 
     #[test]

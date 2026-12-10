@@ -54,6 +54,41 @@ pub struct WindowsList;
 static FOCUSED: Mutex<Vec<isize>> = Mutex::new(Vec::new());
 const HISTORY: usize = 8;
 
+/// O foco emprestado ao HUB: a janela dele e a que estava em foco antes.
+static LOAN: Mutex<Option<(isize, isize)>> = Mutex::new(None);
+
+fn current_window() -> isize {
+    // SAFETY: sem argumentos.
+    unsafe { GetForegroundWindow() }.0 as isize
+}
+
+/// A janela que o usuário vê como a em foco: com o HUB nele, a de antes.
+fn lender(loan: Option<(isize, isize)>, current: isize) -> isize {
+    match loan {
+        Some((holder, from)) if holder == current => from,
+        _ => current,
+    }
+}
+
+/// Traz a janela do HUB para a frente, lembrando de quem era o foco.
+pub fn borrow_focus(holder: isize) {
+    {
+        let mut loan = LOAN.lock().unwrap_or_else(PoisonError::into_inner);
+        let from = lender(*loan, current_window());
+        *loan = Some((holder, from));
+    }
+    WindowsList.activate(holder);
+}
+
+/// Devolve o foco, a não ser que outra janela já o tenha. Retorna a do HUB.
+pub fn return_focus() -> Option<isize> {
+    let (holder, from) = LOAN.lock().unwrap_or_else(PoisonError::into_inner).take()?;
+    if current_window() == holder && from != holder && WindowsList.exists(from) {
+        WindowsList.activate(from);
+    }
+    Some(holder)
+}
+
 /// Põe `id` na frente do histórico.
 fn remember(history: &mut Vec<isize>, id: isize) {
     history.retain(|&other| other != id);
@@ -346,9 +381,8 @@ impl Windows for WindowsList {
     }
 
     fn foreground(&self) -> Option<OpenWindow> {
-        // SAFETY: sem argumentos.
-        let current = unsafe { GetForegroundWindow() };
-        describe(current.0 as isize)
+        let loan = *LOAN.lock().unwrap_or_else(PoisonError::into_inner);
+        describe(lender(loan, current_window()))
     }
 
     fn previous(&self) -> Option<isize> {
@@ -440,6 +474,14 @@ mod tests {
         // A 3 fechou.
         assert_eq!(before(&history, Some(2), |id| id != 3), Some(1));
         assert_eq!(before(&[2], Some(2), |_| true), None);
+    }
+
+    #[test]
+    fn the_hub_does_not_count_as_the_focused_window() {
+        assert_eq!(lender(Some((9, 4)), 9), 4);
+        // Outra janela tomou o foco do HUB.
+        assert_eq!(lender(Some((9, 4)), 7), 7);
+        assert_eq!(lender(None, 7), 7);
     }
 
     #[test]

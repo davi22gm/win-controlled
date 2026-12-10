@@ -189,9 +189,11 @@ impl Hub {
         match self.windows.previous() {
             Some(id) => {
                 if self.open {
+                    self.leaving = Some(id);
                     self.close(cx);
+                } else {
+                    self.windows.activate(id);
                 }
-                self.windows.activate(id);
             }
             None => {
                 let message = Settings::strings(cx).quick_no_previous;

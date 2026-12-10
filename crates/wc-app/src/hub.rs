@@ -395,6 +395,21 @@ fn window(id: WindowId) -> HWND {
     HWND(id.0 as *mut _)
 }
 
+/// Se um clique ou um pedido pode dar o foco à janela sobreposta.
+fn set_focusable(handle: HWND, focusable: bool) {
+    // SAFETY: a janela é do próprio app; uma que já fechou só devolve falha.
+    unsafe {
+        let style = GetWindowLongPtrW(handle, GWL_EXSTYLE);
+        let flag = WS_EX_NOACTIVATE.0 as isize;
+        let style = if focusable {
+            style & !flag
+        } else {
+            style | flag
+        };
+        SetWindowLongPtrW(handle, GWL_EXSTYLE, style);
+    }
+}
+
 impl HubSystem for WindowsHub {
     fn game_bar_on_controller(&self) -> bool {
         gamebar::opens_with_the_controller()
@@ -520,6 +535,18 @@ impl HubSystem for WindowsHub {
             ) {
                 wc_core::log!("não foi possível posicionar o HUB: {error}");
             }
+        }
+    }
+
+    fn take_focus(&self, id: WindowId) {
+        set_focusable(window(id), true);
+        windows_list::borrow_focus(id.0);
+    }
+
+    fn return_focus(&self) {
+        if let Some(holder) = windows_list::return_focus() {
+            // Os cliques no teclado virtual não podem tirar o foco de ninguém.
+            set_focusable(HWND(holder as *mut _), false);
         }
     }
 

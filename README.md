@@ -88,6 +88,10 @@ cargo run -p wc-app --example make_icon
   vibração, que pode ser desligado por controle na tela Controles. Atalhos primário e secundário (teclado ou controle) em
   Configurações › Atalhos; por padrão Guide, Guide + LT e Guide + RT. Enquanto o
   HUB ou o teclado estão abertos, o teclado físico fica retido (Esc fecha).
+- Com o HUB aberto, ele toma o foco para o jogo atrás não receber o controle, e o
+  devolve ao fechar, depois que os botões são soltos. Com o teclado virtual
+  aberto o foco volta ao programa, que precisa dele para receber o texto. Jogos
+  que leem o controle mesmo sem foco continuam recebendo.
 - As opções do HUB são teclado, cursor, capturar tela, Atalhos (lista e edição
   pelo controle: A grava, X limpa, B fecha), Configurações (abre o app) e fechar.
 - A captura esconde o HUB, salva um PNG do monitor em `Imagens\WinControlled`

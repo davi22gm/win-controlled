@@ -368,6 +368,8 @@ impl Render for HubView {
         let strings = Settings::strings(cx);
         let hub = self.hub.read(cx);
         let (open, option, cursor) = (hub.open, hub.option, hub.cursor);
+        // Já fechado, a janela só espera os botões serem soltos.
+        let closed = !hub.showing();
         let keyboard = hub.keyboard.clone();
         let pad = hub.pad.clone();
         let flashed = hub.flashed.as_ref().map(|(at, _)| *at);
@@ -559,6 +561,7 @@ impl Render for HubView {
             .flex()
             .flex_col()
             .gap(px(18.))
+            .when(closed, |root| root.invisible())
             .text_color(colors.text)
             .text_size(px(14.))
             .font_family(FONT_FAMILY)

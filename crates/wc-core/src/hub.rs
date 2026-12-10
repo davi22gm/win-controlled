@@ -526,6 +526,12 @@ pub trait HubSystem {
     /// Põe a janela por cima de tudo, sem tomar o foco, cobrindo a área dada.
     /// Com `click_through`, o mouse passa por ela.
     fn overlay(&self, window: WindowId, area: Screen, click_through: bool);
+    /// Dá o foco a uma janela sobreposta: a maioria dos jogos ignora o controle
+    /// sem ele. O programa de antes continua contando como o que está em foco.
+    fn take_focus(&self, window: WindowId);
+    /// Devolve o foco ao programa de antes, se ele ainda estiver com a janela
+    /// de [`Self::take_focus`].
+    fn return_focus(&self);
     /// Uma vibração curta no controle `id` ou, sem ele, no último que teve um
     /// botão apertado. Os de `muted` não vibram.
     fn rumble(&self, id: Option<&str>, muted: &[String]);

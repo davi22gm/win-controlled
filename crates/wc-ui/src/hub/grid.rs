@@ -21,7 +21,7 @@ const REFRESH: Duration = Duration::from_millis(1500);
 #[derive(Default)]
 pub struct Grid {
     pub windows: Vec<OpenWindow>,
-    /// A janela em primeiro plano; o HUB não toma o foco dela.
+    /// A janela em primeiro plano, ou a que o HUB tirou de lá ao abrir.
     focused: Option<isize>,
     pictures: HashMap<isize, Arc<RenderImage>>,
     pub columns: usize,
@@ -136,7 +136,7 @@ impl Hub {
     /// Traz a janela para a frente e fecha o HUB, como o Alt+Tab.
     pub(super) fn switch_to(&mut self, at: usize, cx: &mut Context<Self>) {
         if let Some(window) = self.grid.windows.get(at) {
-            self.windows.activate(window.id);
+            self.leaving = Some(window.id);
             self.close(cx);
         }
     }
