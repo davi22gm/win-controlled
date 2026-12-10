@@ -70,6 +70,19 @@ do GPUI Kit, não da Zed Industries). Para atualizar, suba junto o `channel` em
   `silenced_controllers` e confirma o estado antes de mostrá-lo. Sem driver de
   terceiros; a desvantagem é que o próprio app também deixa de ler o controle
   enquanto ele está silenciado.
+- **Utilidades:** `wc-core/src/utilities.rs` decide e mexe nas pastas; `wc-app/src/utilities.rs`
+  liga ao Windows. Áudio e rede rodam um único `cmd.exe` elevado (serviços de áudio;
+  `ipconfig`, `netsh`), com o código de saída dos passos obrigatórios. O cache é medido e
+  limpo sem seguir atalhos; as pastas do usuário são limpas pelo app e só o que sobra nas do
+  sistema (Prefetch, Temp do Windows, Windows Update) vai para uma permissão de
+  administrador. A pasta do Windows vem de `GetSystemWindowsDirectoryW`, nunca do ambiente.
+- **Backups:** `wc-core/src/backups` (veio do Backup-E) cadastra, agenda (cron), mede e
+  copia; a hora local vem de `wc-app/src/clock.rs`. Cadastros em `backups.toml` e espaço
+  ocupado em `usage.toml`, ao lado das preferências. Cada cópia vai para
+  `destino\nome\aaaa-mm-dd-hh-mm-ss` (com `m` se manual), montada em uma pasta `.partial`.
+  A página (`wc-ui/src/pages/backups`) é criada na abertura e roda o intervalo enquanto o
+  app está aberto, também na bandeja; horários perdidos não são repostos. Backups
+  diferentes copiam ao mesmo tempo.
 - **Preferências:** `%APPDATA%\WinControlled\settings.toml`, ou o diretório em
   `WIN_CONTROLLED_CONFIG_DIR`. Gravação atômica em thread própria.
 - **Iniciar com o Windows:** valor `WinControlled` em

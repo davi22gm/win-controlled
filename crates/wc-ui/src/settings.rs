@@ -174,6 +174,10 @@ impl Settings {
         Self::update(cx, |preferences| preferences.screenshots_dir = folder);
     }
 
+    pub fn set_backup_dir(folder: Option<std::path::PathBuf>, cx: &mut App) {
+        Self::update(cx, |preferences| preferences.backup_dir = folder);
+    }
+
     pub fn set_app_volume_falls_back(on: bool, cx: &mut App) {
         Self::update(cx, |preferences| preferences.app_volume_falls_back = on);
     }

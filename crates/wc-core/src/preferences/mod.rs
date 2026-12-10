@@ -40,6 +40,8 @@ pub enum PagePreference {
     #[default]
     Controls,
     Screenshots,
+    Backups,
+    Utilities,
     Settings,
 }
 
@@ -111,6 +113,8 @@ pub struct Preferences {
     pub app_volume_falls_back: bool,
     /// Os atalhos do HUB.
     pub shortcuts: Shortcuts,
+    /// A pasta que um backup novo já traz como destino.
+    pub backup_dir: Option<std::path::PathBuf>,
     /// A última posição da janela; `None` até ela ser aberta pela primeira vez.
     /// Tabela no TOML: deve ser o último campo.
     pub window: Option<WindowPlacement>,
@@ -136,6 +140,7 @@ impl Default for Preferences {
             screenshots_dir: None,
             app_volume_falls_back: true,
             shortcuts: Shortcuts::default(),
+            backup_dir: None,
             window: None,
         }
     }

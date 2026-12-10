@@ -336,6 +336,7 @@ mod tests {
                 ..Default::default()
             }],
             screenshots_dir: Some(PathBuf::from(r"D:\Prints")),
+            backup_dir: Some(PathBuf::from(r"D:\Backups")),
             app_volume_falls_back: false,
             shortcuts: {
                 let mut shortcuts = crate::hub::Shortcuts::default();

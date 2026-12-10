@@ -42,16 +42,18 @@ enum Section {
     General,
     Shortcuts,
     Hub,
+    Storage,
 }
 
 impl Section {
-    const ALL: [Self; 3] = [Self::General, Self::Shortcuts, Self::Hub];
+    const ALL: [Self; 4] = [Self::General, Self::Shortcuts, Self::Hub, Self::Storage];
 
     const fn id(self) -> &'static str {
         match self {
             Self::General => "settings-general",
             Self::Shortcuts => "settings-shortcuts",
             Self::Hub => "settings-hub",
+            Self::Storage => "settings-storage",
         }
     }
 
@@ -60,6 +62,7 @@ impl Section {
             Self::General => IconName::Settings,
             Self::Shortcuts => IconName::Keyboard,
             Self::Hub => IconName::Controller,
+            Self::Storage => IconName::Folder,
         }
     }
 
@@ -68,6 +71,7 @@ impl Section {
             Self::General => strings.settings_general,
             Self::Shortcuts => strings.nav_shortcuts,
             Self::Hub => strings.settings_hub,
+            Self::Storage => strings.bk_settings_storage,
         }
     }
 
@@ -122,6 +126,7 @@ impl Section {
                 strings.fallback_title,
                 strings.fallback_body,
             ],
+            Self::Storage => vec![strings.bk_storage_dir_title, strings.bk_storage_dir_body],
         }
     }
 }
@@ -612,6 +617,93 @@ impl SettingsPage {
                 )
                 .child(div().flex().gap(px(8.)).child(choose).child(reset)),
         )
+    }
+
+    fn choose_backup_folder(&mut self, cx: &mut Context<Self>) {
+        let chosen = cx.prompt_for_paths(PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: false,
+            prompt: None,
+        });
+        cx.spawn(async move |this, cx| {
+            let folder = match chosen.await {
+                Ok(Ok(paths)) => paths.and_then(|paths| paths.into_iter().next()),
+                Ok(Err(error)) => {
+                    wc_core::log!("não foi possível escolher a pasta: {error}");
+                    None
+                }
+                Err(_) => None,
+            };
+            let Some(folder) = folder else { return };
+            // A falha só ocorre se a página já foi destruída.
+            let _ = this.update(cx, |_, cx| {
+                Settings::set_backup_dir(Some(folder), cx);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// A pasta que um backup novo já traz como destino.
+    fn render_storage(
+        &self,
+        strings: &'static Strings,
+        colors: Palette,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let current = Settings::preferences(cx).backup_dir.clone();
+        let shown = current.as_ref().map_or_else(
+            || strings.bk_storage_dir_none.to_owned(),
+            |folder| folder.to_string_lossy().into_owned(),
+        );
+        let choose = button(
+            "backup-folder-choose",
+            strings.bk_choose,
+            ButtonStyle::Secondary,
+            true,
+            colors,
+            cx.listener(|this, _, _, cx| this.choose_backup_folder(cx)),
+        );
+        let clear = button(
+            "backup-folder-clear",
+            strings.bk_clear,
+            ButtonStyle::Secondary,
+            current.is_some(),
+            colors,
+            cx.listener(|_, _, _, cx| {
+                Settings::set_backup_dir(None, cx);
+                cx.notify();
+            }),
+        );
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(10.))
+            .pr(px(10.))
+            .child(setting_row(
+                strings.bk_storage_dir_title,
+                strings.bk_storage_dir_body,
+                None,
+                &self.query(cx),
+                &[],
+                colors,
+                div()
+                    .flex()
+                    .flex_none()
+                    .flex_col()
+                    .items_end()
+                    .gap(px(6.))
+                    .child(
+                        div()
+                            .max_w(px(320.))
+                            .truncate()
+                            .text_size(px(12.))
+                            .text_color(colors.text_muted)
+                            .child(shown),
+                    )
+                    .child(div().flex().gap(px(8.)).child(choose).child(clear)),
+            ))
     }
 
     fn render_fallback(
@@ -1203,6 +1295,7 @@ impl Render for SettingsPage {
                 Section::General => self.render_general(strings, colors, window, cx),
                 Section::Shortcuts => self.render_shortcuts(strings, colors, cx),
                 Section::Hub => self.render_hub(strings, colors, cx),
+                Section::Storage => self.render_storage(strings, colors, cx),
             };
             div()
                 .size_full()
@@ -1358,7 +1451,11 @@ mod tests {
 
         assert_eq!(found("", strings), Section::ALL);
         assert_eq!(found("atalho", strings), [Section::Shortcuts, Section::Hub]);
-        assert_eq!(found("app", strings), Section::ALL);
+        assert_eq!(
+            found("app", strings),
+            [Section::General, Section::Shortcuts, Section::Hub]
+        );
+        assert_eq!(found("armazenamento", strings), [Section::Storage]);
         // Só no conteúdo, e sem o acento.
         assert_eq!(found("navegacao", strings), [Section::General]);
         assert!(found("disco", strings).is_empty());

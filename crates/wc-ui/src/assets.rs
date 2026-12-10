@@ -29,6 +29,7 @@ macro_rules! icons {
 }
 
 icons! {
+    Backups => "backups",
     Bluetooth => "bluetooth",
     Cable => "cable",
     Camera => "camera",
@@ -41,6 +42,7 @@ icons! {
     Copy => "copy",
     Dongle => "dongle",
     Download => "download",
+    File => "file",
     Folder => "folder",
     Globe => "globe",
     Grip => "grip",
@@ -54,6 +56,7 @@ icons! {
     Minimize => "minimize",
     Monitor => "monitor",
     Moon => "moon",
+    Open => "open",
     PadBody => "pad-body",
     PadLine => "pad-line",
     Pencil => "pencil",
@@ -66,6 +69,7 @@ icons! {
     Send => "send",
     Settings => "settings",
     Sun => "sun",
+    Wrench => "wrench",
 }
 
 pub struct Assets;

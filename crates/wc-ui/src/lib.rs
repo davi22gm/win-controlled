@@ -30,10 +30,12 @@ use gpui::{
 };
 use wc_core::{
     AppRequest, Autostart, Controllers, Preferences, Tray, WindowPlacement,
+    backups::{Backup, Library, clock::Clock},
     hub::{HubInput, HubSystem},
     mixer::AudioMixer,
     preferences::PreferencesWriter,
     screenshot::ScreenCapture,
+    utilities::Utilities,
     windows::Windows,
 };
 
@@ -51,6 +53,12 @@ pub struct DesktopLink {
     pub windows: Arc<dyn Windows>,
     /// A captura de tela, para os prints.
     pub screen: Arc<dyn ScreenCapture>,
+    /// A manutenção do Windows, para a página Utilidades.
+    pub utilities: Arc<dyn Utilities>,
+    /// Os backups cadastrados e onde gravá-los.
+    pub backups: (Library, Vec<Backup>),
+    /// A hora local, para o intervalo e o nome das cópias.
+    pub clock: Clock,
     /// Os volumes, para o mixer do HUB.
     pub audio: Arc<dyn AudioMixer>,
     /// Lê os controles ligados ao computador.

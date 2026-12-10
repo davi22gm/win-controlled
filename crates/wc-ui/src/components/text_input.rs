@@ -99,6 +99,8 @@ pub struct TextInput {
     /// Quanto o texto está deslocado para a esquerda para o cursor aparecer.
     scroll: Pixels,
     is_selecting: bool,
+    /// O conteúdo não é aceito: a borda avisa.
+    invalid: bool,
 }
 
 impl EventEmitter<TextInputEvent> for TextInput {}
@@ -116,6 +118,7 @@ impl TextInput {
             last_bounds: None,
             scroll: px(0.),
             is_selecting: false,
+            invalid: false,
         }
     }
 
@@ -132,6 +135,13 @@ impl TextInput {
 
     pub fn content(&self) -> SharedString {
         self.content.clone()
+    }
+
+    pub fn set_invalid(&mut self, invalid: bool, cx: &mut Context<Self>) {
+        if self.invalid != invalid {
+            self.invalid = invalid;
+            cx.notify();
+        }
     }
 
     /// Esvazia o campo sem avisar de uma mudança.
@@ -587,7 +597,9 @@ impl Focusable for TextInput {
 impl Render for TextInput {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = Settings::palette(window.appearance(), cx);
-        let outline = if self.focus.is_focused(window) {
+        let outline = if self.invalid {
+            colors.warning
+        } else if self.focus.is_focused(window) {
             colors.accent
         } else {
             colors.border

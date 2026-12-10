@@ -3,20 +3,24 @@
 
 mod audio;
 mod autostart;
+mod clock;
 mod controllers;
 mod cursor;
+mod elevated;
 mod gamebar;
 mod hub;
 mod input;
 mod instance;
 mod screenshot;
 mod tray;
+mod utilities;
 mod windows_list;
 
 use std::{process::ExitCode, rc::Rc, sync::Arc};
 
 use wc_core::{
     Tray,
+    backups::{self, Library},
     preferences::{self, PreferencesWriter},
 };
 use wc_ui::DesktopLink;
@@ -58,6 +62,11 @@ fn main() -> ExitCode {
         .map(preferences::load_or_default)
         .unwrap_or_default();
 
+    let backups = path
+        .as_deref()
+        .map(|path| Library::load(path.with_file_name(backups::FILE_NAME)))
+        .unwrap_or_default();
+
     let writer = path.and_then(|path| {
         PreferencesWriter::spawn(path)
             .inspect_err(|error| wc_core::log!("preferências não serão salvas: {error}"))
@@ -79,10 +88,13 @@ fn main() -> ExitCode {
         wc_core::log!("HUB indisponível: {error}");
     }
     let desktop = DesktopLink {
+        backups,
+        clock: clock::now,
         hub: Rc::new(hub::WindowsHub::new()),
         hub_inputs,
         windows: Arc::new(windows_list::WindowsList),
         screen: Arc::new(screenshot::WindowsScreen),
+        utilities: Arc::new(utilities::WindowsUtilities),
         audio: Arc::new(audio::WindowsMixer::default()),
         controllers: Arc::new(WindowsControllers),
         controller_changes,

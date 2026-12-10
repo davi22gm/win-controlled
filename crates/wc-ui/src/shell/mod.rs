@@ -30,7 +30,7 @@ use crate::{
     },
     hub::{Hub, OpenSettings},
     i18n::{Language, Strings},
-    pages::{ControlsPage, Page, ScreenshotsPage, SettingsPage},
+    pages::{BackupsPage, ControlsPage, Page, ScreenshotsPage, SettingsPage, UtilitiesPage},
     settings::Settings,
     theme::Palette,
 };
@@ -49,6 +49,8 @@ pub struct Shell {
     page: Page,
     controls_page: Entity<ControlsPage>,
     screenshots_page: Entity<ScreenshotsPage>,
+    backups_page: Entity<BackupsPage>,
+    utilities_page: Entity<UtilitiesPage>,
     settings_page: Entity<SettingsPage>,
     open_menu: Option<Menu>,
     focus: FocusHandle,
@@ -138,6 +140,9 @@ impl Shell {
             controllers,
             controller_changes,
             screen,
+            utilities,
+            backups,
+            clock,
             requests,
             tray,
             ..
@@ -166,6 +171,9 @@ impl Shell {
             page: start_page,
             controls_page: cx.new(|cx| ControlsPage::new(controllers, controller_changes, cx)),
             screenshots_page: cx.new(|_| ScreenshotsPage::new(screen)),
+            // Criada já na abertura: é ela que roda os backups no intervalo.
+            backups_page: cx.new(|cx| BackupsPage::new(backups, clock, cx)),
+            utilities_page: cx.new(|cx| UtilitiesPage::new(utilities, cx)),
             settings_page: cx.new(|cx| SettingsPage::new(autostart, cx)),
             open_menu: None,
             focus,
@@ -175,6 +183,9 @@ impl Shell {
             _hub: hub,
         };
         shell.sync_tray_labels(cx);
+        if shell.page == Page::Backups {
+            shell.backups_page.update(cx, |page, cx| page.open(cx));
+        }
         if shell.page == Page::Screenshots {
             shell
                 .screenshots_page
@@ -193,8 +204,17 @@ impl Shell {
                 .update(cx, |page, cx| page.release(cx));
             self.settings_page
                 .update(cx, |page, cx| page.stop_recording(cx));
+            self.utilities_page.update(cx, |page, cx| page.dismiss(cx));
+            self.backups_page
+                .update(cx, |page, cx| page.close_dialog(cx));
+            if page == Page::Backups {
+                self.backups_page.update(cx, |page, cx| page.open(cx));
+            }
             if page == Page::Settings {
                 self.settings_page.update(cx, |page, cx| page.open(cx));
+            }
+            if page == Page::Utilities {
+                self.utilities_page.update(cx, |page, cx| page.open(cx));
             }
             if page == Page::Screenshots {
                 self.screenshots_page
@@ -230,6 +250,13 @@ impl Shell {
                 self.screenshots_page
                     .update(cx, |page, cx| page.close_viewer(cx));
             }
+            if self.page == Page::Utilities {
+                self.utilities_page.update(cx, |page, cx| page.dismiss(cx));
+            }
+            if self.page == Page::Backups {
+                self.backups_page
+                    .update(cx, |page, cx| page.close_dialog(cx));
+            }
             // Sai do campo de busca.
             window.focus(&self.focus, cx);
         }
@@ -248,6 +275,8 @@ impl Render for Shell {
             .child(self.page.render(
                 &self.controls_page,
                 &self.screenshots_page,
+                &self.backups_page,
+                &self.utilities_page,
                 &self.settings_page,
             ))
             .with_animation(

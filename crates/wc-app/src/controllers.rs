@@ -44,22 +44,11 @@ use windows::{
             CreateFileW, FILE_FLAGS_AND_ATTRIBUTES, FILE_SHARE_READ, FILE_SHARE_WRITE,
             OPEN_EXISTING,
         },
-        System::{
-            Com::{COINIT_APARTMENTTHREADED, CoInitializeEx},
-            SystemInformation::GetSystemDirectoryW,
-            Threading::{GetExitCodeProcess, INFINITE, WaitForSingleObject},
-        },
-        UI::{
-            Shell::{
-                SEE_MASK_NOASYNC, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW,
-            },
-            WindowsAndMessaging::SW_HIDE,
-        },
     },
-    core::{GUID, PCWSTR, w},
+    core::{GUID, PCWSTR},
 };
 
-use crate::input;
+use crate::{elevated::wide, input};
 
 /// Página "Generic Desktop" do HID e os usos de joystick e gamepad.
 const GENERIC_DESKTOP: u16 = 0x01;
@@ -125,14 +114,11 @@ impl Controllers for WindowsControllers {
             .unwrap_or_else(PoisonError::into_inner)
             .push(id.to_string());
         thread::sleep(RELEASE);
-        // O shell exige COM na thread; uma própria não mexe na de quem chamou.
-        let code = thread::spawn(move || run_elevated(&arguments))
-            .join()
-            .map_err(|_| io::Error::other("a thread do pnputil terminou com erro"));
+        let code = crate::elevated::run("pnputil.exe", &arguments);
         BUSY.lock()
             .unwrap_or_else(PoisonError::into_inner)
             .retain(|busy| busy != id);
-        let code = code??;
+        let code = code?;
         // Vale o que o Windows diz: um dispositivo em uso pode só mudar ao
         // reiniciar o computador.
         if self.is_silenced(id) == Some(silenced) {
@@ -159,50 +145,6 @@ fn pnputil_arguments(id: &str, silenced: bool) -> Option<String> {
         "/enable-device"
     };
     valid.then(|| format!("{action} \"{id}\""))
-}
-
-/// Roda o `pnputil` do Windows como administrador e devolve o código de saída.
-fn run_elevated(arguments: &str) -> io::Result<u32> {
-    let mut directory = [0u16; 260];
-    // SAFETY: o tamanho do buffer vai junto com a fatia.
-    let length = unsafe { GetSystemDirectoryW(Some(&mut directory)) } as usize;
-    if length == 0 || length >= directory.len() {
-        return Err(io::Error::last_os_error());
-    }
-    // Caminho completo: nenhum outro `pnputil.exe` ganha a permissão.
-    let program = wide(&format!(
-        "{}\\pnputil.exe",
-        String::from_utf16_lossy(&directory[..length])
-    ));
-    let arguments = wide(arguments);
-    let mut info = SHELLEXECUTEINFOW {
-        cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
-        fMask: SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC,
-        lpVerb: w!("runas"),
-        lpFile: PCWSTR(program.as_ptr()),
-        lpParameters: PCWSTR(arguments.as_ptr()),
-        nShow: SW_HIDE.0,
-        ..Default::default()
-    };
-    // SAFETY: os textos terminam em zero e vivem até o fim da função.
-    unsafe {
-        // Já inicializado em outro modo também serve.
-        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-        // Falha também quando o usuário recusa a permissão.
-        ShellExecuteExW(&mut info).map_err(io::Error::other)?;
-    }
-    let process = Handle(info.hProcess);
-    let mut code = 0;
-    // SAFETY: `process` é o identificador devolvido acima, ainda aberto.
-    unsafe {
-        WaitForSingleObject(process.0, INFINITE);
-        GetExitCodeProcess(process.0, &mut code).map_err(io::Error::other)?;
-    }
-    Ok(code)
-}
-
-fn wide(text: &str) -> Vec<u16> {
-    text.encode_utf16().chain([0]).collect()
 }
 
 fn locate(id: &str) -> Option<u32> {

@@ -118,6 +118,13 @@ cargo run -p wc-app --example make_icon
 - Em App: iniciar automaticamente com o Windows, iniciar minimizado, minimizar
   para a bandeja, tipo de navegação (lateral ou superior) e comportamento ao
   fechar.
+- Tela Backups: lista com busca e cadastro com nome, pastas e arquivos, destinos,
+  tamanho e prazo estimado, intervalos prontos e cron, espaço ocupado em cada
+  destino e cópia manual. Um backup salvo pode ser ativado, desativado ou
+  excluído, com a opção de apagar as cópias. As cópias rodam no intervalo
+  enquanto o app está aberto (também na bandeja); horários perdidos não são
+  repostos. A pasta padrão fica em Configurações › Armazenamento, e os cadastros
+  em `%APPDATA%\WinControlled\backups.toml`.
 - Tema claro, escuro ou do sistema, e inglês ou português, pelos botões da barra
   de título.
 - Ícone na bandeja: um clique abre a janela; o botão direito abre o menu.

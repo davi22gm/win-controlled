@@ -5,6 +5,7 @@
 
 pub mod autostart;
 pub mod backup;
+pub mod backups;
 pub mod controller;
 pub mod files;
 pub mod hub;
@@ -18,6 +19,7 @@ pub mod profile;
 pub mod recent;
 pub mod screenshot;
 pub mod tray;
+pub mod utilities;
 pub mod windows;
 
 pub use autostart::Autostart;

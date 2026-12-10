@@ -1,23 +1,29 @@
 //! Páginas navegáveis pelo menu. Cada uma tem módulo próprio e é uma `Entity`.
 
+mod backups;
 mod controls;
 mod screenshots;
 mod search;
 mod settings;
+mod utilities;
 
 use gpui::{AnyElement, Div, Entity, IntoElement as _, ParentElement as _, Styled as _, div, px};
 use wc_core::PagePreference;
 
 use crate::{assets::IconName, i18n::Strings, theme::Palette};
 
+pub use backups::BackupsPage;
 pub use controls::ControlsPage;
 pub use screenshots::{ScreenshotsPage, folder as screenshot_folder};
 pub use settings::SettingsPage;
+pub use utilities::UtilitiesPage;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Page {
     Controls,
     Screenshots,
+    Backups,
+    Utilities,
     Settings,
 }
 
@@ -26,6 +32,8 @@ impl Page {
         match preference {
             PagePreference::Controls => Self::Controls,
             PagePreference::Screenshots => Self::Screenshots,
+            PagePreference::Backups => Self::Backups,
+            PagePreference::Utilities => Self::Utilities,
             PagePreference::Settings => Self::Settings,
         }
     }
@@ -34,6 +42,8 @@ impl Page {
         match self {
             Self::Controls => PagePreference::Controls,
             Self::Screenshots => PagePreference::Screenshots,
+            Self::Backups => PagePreference::Backups,
+            Self::Utilities => PagePreference::Utilities,
             Self::Settings => PagePreference::Settings,
         }
     }
@@ -42,6 +52,8 @@ impl Page {
         match self {
             Self::Controls => "page-controls",
             Self::Screenshots => "page-screenshots",
+            Self::Backups => "page-backups",
+            Self::Utilities => "page-utilities",
             Self::Settings => "page-settings",
         }
     }
@@ -50,6 +62,8 @@ impl Page {
         match self {
             Self::Controls => IconName::Controller,
             Self::Screenshots => IconName::Camera,
+            Self::Backups => IconName::Backups,
+            Self::Utilities => IconName::Wrench,
             Self::Settings => IconName::Settings,
         }
     }
@@ -58,6 +72,8 @@ impl Page {
         match self {
             Self::Controls => strings.nav_controls,
             Self::Screenshots => strings.nav_screenshots,
+            Self::Backups => strings.nav_backups,
+            Self::Utilities => strings.nav_utilities,
             Self::Settings => strings.nav_settings,
         }
     }
@@ -66,11 +82,15 @@ impl Page {
         self,
         controls: &Entity<ControlsPage>,
         screenshots: &Entity<ScreenshotsPage>,
+        backups: &Entity<BackupsPage>,
+        utilities: &Entity<UtilitiesPage>,
         settings: &Entity<SettingsPage>,
     ) -> AnyElement {
         match self {
             Self::Controls => controls.clone().into_any_element(),
             Self::Screenshots => screenshots.clone().into_any_element(),
+            Self::Backups => backups.clone().into_any_element(),
+            Self::Utilities => utilities.clone().into_any_element(),
             Self::Settings => settings.clone().into_any_element(),
         }
     }
