@@ -1,20 +1,155 @@
-# WinControlled
+<div align="center">
 
-Configurador de controles para Windows, escrito em Rust, com interface em
-[GPUI](https://gpui.rs). A ideia é remapear botões, gerenciar perfis e ajustar
-gatilhos e analógicos, começando pelo 8BitDo Ultimate 2.4G.
+<img src="docs/banner.svg" alt="WinControlled: controle o seu PC com Windows direto do sofá" width="100%">
 
-> Início de desenvolvimento: os controles são listados, mas nada é lido deles nem
-> alterado ainda.
+<br>
 
-## Requisitos
+[![Baixar para Windows](https://img.shields.io/badge/⬇_Baixar_para_Windows-2f5fd0?style=for-the-badge)](https://github.com/davi22gm/win-controlled/releases/latest)
 
-- Windows 10 ou 11
-- [Rust](https://rustup.rs) (a versão é definida em `rust-toolchain.toml`)
-- Visual Studio 2022 com a carga "Desenvolvimento para desktop com C++" e o
-  Windows SDK (o build de release usa o `fxc.exe`)
+[![Versão](https://img.shields.io/github/v/release/davi22gm/win-controlled?label=vers%C3%A3o&color=8aadf4)](https://github.com/davi22gm/win-controlled/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/davi22gm/win-controlled/total?color=8aadf4)](https://github.com/davi22gm/win-controlled/releases)
+![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-0078d4)
+![Rust](https://img.shields.io/badge/feito_com-Rust-dea584?logo=rust&logoColor=white)
 
-## Uso
+**[Recursos](#-recursos)** · **[Instalação](#-instalação)** · **[Como usar](#-como-usar)** · **[Compilar](#-compilar-do-código-fonte)**
+
+</div>
+
+---
+
+O **WinControlled** transforma o seu controle num controle remoto do computador:
+abra um painel por cima de qualquer coisa, troque de janela, digite, ajuste o
+volume e navegue na internet sem encostar no mouse. Escrito em Rust, com
+interface em [GPUI](https://gpui.rs), leve e sem depender de programas de
+terceiros.
+
+## ✨ Recursos
+
+<table>
+<tr>
+<td width="50%" valign="top">
+
+### 🎛️ HUB
+Um painel por cima de tudo, aberto pelo botão **Guide**:
+
+- Janelas abertas numa grade, com miniaturas, como o Alt+Tab
+- Fechar ou finalizar um programa
+- Mixer com o volume geral e o de cada app
+- Captura de tela
+- Configurações e atalhos editados pelo próprio controle
+
+</td>
+<td width="50%" valign="top">
+
+### 📺 Controle de TV
+Para assistir e navegar do sofá:
+
+- Analógico esquerdo **rola a página**, com velocidade ajustável
+- Direcional funciona como as **setas do teclado**
+- O cursor **aparece ao mover** o analógico direito e some sozinho
+- RT clica, LT é o botão direito
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
+### ⌨️ Teclado e cursor
+- Teclado virtual que digita no programa em foco
+- Combinações como <kbd>Ctrl</kbd> + <kbd>C</kbd> segurando LT
+- Sugestões recentes de palavras e atalhos
+- Cursor movido pelo analógico, com clique e arrasto
+- Vibração ao digitar
+
+</td>
+<td width="50%" valign="top">
+
+### 🕹️ Controles
+- Lista dos controles ligados e o tipo de conexão
+- Teste ao vivo de analógicos, gatilhos e botões
+- Até 10 perfis por controle, com zona morta e alcance
+- **Silenciar** um controle para acabar com comandos duplicados
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
+### 💾 Backups
+- Copie pastas e arquivos para um ou mais destinos
+- Intervalos prontos ou expressão cron
+- Estimativa de tamanho e espaço ocupado
+
+</td>
+<td width="50%" valign="top">
+
+### 🎨 Do seu jeito
+- Tema claro, escuro ou do sistema
+- Português e inglês
+- Atalhos pelo controle ou pelo teclado
+- Fica na bandeja e pode iniciar com o Windows
+
+</td>
+</tr>
+</table>
+
+> [!NOTE]
+> Os perfis de analógicos e gatilhos por enquanto valem só no teste ao vivo: nada
+> é gravado no controle nem muda nos jogos. O remapeamento de botões está nos
+> planos.
+
+## 📦 Instalação
+
+1. Baixe o `WinControlled-setup.exe` na [última versão](https://github.com/davi22gm/win-controlled/releases/latest).
+2. Execute e siga o assistente. Não precisa de administrador.
+3. Ligue o controle e aperte **Guide**.
+
+> [!TIP]
+> O instalador ainda não é assinado digitalmente, então o Windows pode mostrar o
+> aviso do SmartScreen. Clique em **Mais informações → Executar assim mesmo**.
+
+Rodar uma versão nova atualiza o app e mantém suas configurações.
+
+## 🎮 Como usar
+
+### Atalhos padrão
+
+| No controle | O que faz |
+| :-- | :-- |
+| <kbd>Guide</kbd> | Abre e fecha o HUB |
+| <kbd>Guide</kbd> + <kbd>LT</kbd> | Teclado virtual |
+| <kbd>Guide</kbd> + <kbd>RT</kbd> | Cursor |
+
+Há ainda atalhos para volume, alternar de programa, fechar o app em foco e abrir
+o HUB direto nas janelas ou no mixer. Eles começam sem tecla: defina em
+**Configurações → Atalhos**.
+
+### Dentro do HUB
+
+| Botão | O que faz |
+| :-- | :-- |
+| Direcional / analógico esquerdo | Navegar |
+| <kbd>A</kbd> | Escolher |
+| <kbd>B</kbd> | Voltar ou fechar |
+| <kbd>X</kbd> | Opções da janela marcada |
+| <kbd>LB</kbd> / <kbd>RB</kbd> | Ir direto às ações do alto |
+
+> [!IMPORTANT]
+> Com o HUB aberto, ele toma o foco para o jogo atrás não receber os botões.
+> Com o teclado virtual aberto o foco volta ao programa, e alguns jogos leem o
+> controle mesmo sem foco.
+
+## 🔒 Seus dados
+
+Tudo fica no seu computador, em `%APPDATA%\WinControlled`. As sugestões recentes
+do teclado virtual são salvas **sem criptografia**, inclusive o que for senha;
+você pode desligá-las nas configurações.
+
+## 🛠️ Compilar do código-fonte
+
+Requisitos: Windows 10 ou 11, [Rust](https://rustup.rs) (a versão está em
+`rust-toolchain.toml`) e Visual Studio 2022 com a carga *Desenvolvimento para
+desktop com C++* e o Windows SDK.
 
 ```powershell
 cargo run
@@ -24,129 +159,21 @@ cargo run
 cargo test --workspace
 ```
 
-```powershell
-cargo build --release
-```
-
-## Instalador
-
-O instalador (`WinControlled-setup.exe`) é um assistente no mesmo estilo do app,
-com tema do sistema e inglês ou português. Instala para o usuário atual, sem
-administrador, em `%LOCALAPPDATA%\Programs\WinControlled`, com atalho no menu
-Iniciar e opções de atalho na área de trabalho e início com o Windows. Uma instalação
-com o nome antigo (Win-Controlled) é substituída, e as configurações vêm junto.
-Rodar uma
-versão nova atualiza e mantém as configurações; há reparar e desinstalar.
-
-Gerar o instalador completo (compila em release e leva alguns minutos). Saída:
-`target\release\WinControlled-setup.exe`:
+Gerar o instalador, em `target\release\WinControlled-setup.exe`:
 
 ```powershell
 .\scripts\build-setup.ps1
 ```
 
-Um `cargo build` comum gera um instalador sem o app, que se recusa a instalar.
+<details>
+<summary>Gerar o ícone de novo</summary>
 
-Gerar de novo o ícone (provisório), depois de mudar o SVG em
-`crates/wc-app/resources`:
+Depois de mudar o SVG em `crates/wc-app/resources`:
 
 ```powershell
 cargo run -p wc-app --example make_icon
 ```
 
-## O que há hoje
+</details>
 
-- Tela Controles: lista com busca dos controles ligados, o nome e a conexão
-  (Bluetooth, dongle ou cabo). A lista se atualiza quando um dispositivo entra
-  ou sai, e há um botão para atualizar. O Windows não diferencia um receptor de
-  um cabo: isso é deduzido do modelo e do nome do aparelho.
-- Silenciar um controle o desativa no Windows (pede administrador), para acabar
-  com comandos duplicados em jogos e apps. Vale até ser reativado, mesmo com o
-  app fechado, e a lista o marca com o selo "Silenciado".
-- Detalhes do controle escolhido: ID, fabricante, modelo, revisão e quantidade de
-  botões e eixos, com teste ao vivo de analógicos, gatilhos, direcional e botões.
-- O teste desenha um controle padrão; botões além dele aparecem abaixo, e os
-  ajustes de analógicos e gatilhos ficam numa seção separada.
-- Um ponto em cada controle da lista fica verde enquanto ele recebe comandos.
-- Os perfis são numerados e podem ser reordenados arrastando no modal.
-- Perfis exportados e importados por controle (importar só acrescenta) e
-  copiados de um controle para outro; em Configurações, backup de todas as
-  configurações e perfis (importar substitui, após confirmação).
-- Zona morta e alcance dos analógicos (barras em pé ao lado de cada um) e mínimo
-  e máximo dos gatilhos, com pontos arrastáveis no próprio teste (dois cliques os
-  restauram). **Aplicar** usa os valores sem salvar, até cancelar, trocar de perfil
-  ou fechar o app; **Salvar e Aplicar** os grava no perfil. São
-  até 10 perfis por controle (o Padrão e mais nove), que podem ser
-  renomeados, copiados, restaurados e excluídos. **Por enquanto os valores só
-  valem no teste ao vivo**: nada é gravado no controle nem muda nos jogos.
-- **HUB** para controlar o PC com o controle: painel sobre o monitor, teclado
-  virtual que digita no programa em primeiro plano e um cursor movido pelo
-  analógico direito (RT clica e arrasta, LT é o botão direito).
-  Segurar LT combina teclas (Ctrl + C), sem clicar com o botão direito, e as
-  teclas do atalho ficam marcadas com a ordem. O teclado mostra o que foi
-  digitado, acende as teclas e dá um toque de
-  vibração, que pode ser desligado por controle na tela Controles. Atalhos primário e secundário (teclado ou controle) em
-  Configurações › Atalhos; por padrão Guide, Guide + LT e Guide + RT. Enquanto o
-  HUB ou o teclado estão abertos, o teclado físico fica retido (Esc fecha).
-- Com o HUB aberto, ele toma o foco para o jogo atrás não receber o controle, e o
-  devolve ao fechar, depois que os botões são soltos. Com o teclado virtual
-  aberto o foco volta ao programa, que precisa dele para receber o texto. Jogos
-  que leem o controle mesmo sem foco continuam recebendo.
-- Controle de TV, para usar o PC do sofá: o analógico esquerdo rola, o
-  direcional vira as setas do teclado e o cursor aparece ao mover o analógico
-  direito, sumindo 3 segundos depois de parar (RT e LT clicam enquanto ele está
-  na tela). Ligar fecha o HUB; com o HUB ou o teclado abertos o modo fica em
-  pausa. Não é lembrado depois de fechar o app. A velocidade da rolagem (25% a
-  250%) fica em Configurações › Hub ou na subopção Preferências do botão, no HUB.
-- As opções do HUB são teclado, cursor, Controle de TV, capturar tela,
-  Configurações e fechar. Configurações abre um painel com as opções do Hub
-  (colunas, velocidade da rolagem, sugestões recentes e volume sem app em foco),
-  tudo pelo controle. Duas têm subopção logo abaixo:
-  Preferências, no Controle de TV, e Atalhos, em Configurações (lista e edição
-  pelo controle: A grava, X limpa, B fecha).
-- A captura esconde o HUB, salva um PNG do monitor em `Imagens\WinControlled`
-  (pasta editável em Configurações › Armazenamento) e aparece na tela Prints de Tela.
-- A tela carrega as miniaturas em blocos e só enquanto está aberta, filtra por
-  hoje, ontem, semana e mês, e tem um visualizador com zoom pela roda, arrasto e
-  setas laterais.
-- No HUB sem o teclado, LB e RB vão direto às ações do alto.
-- À direita do HUB, um mixer com o volume geral e o dos programas com som: das
-  ações do alto, vá para a direita além da última; cima e baixo escolhem, A
-  libera o ajuste pelos lados e B conclui. O `Print Screen` passa pelo HUB, para
-  capturá-lo com outros programas.
-- O HUB mostra as janelas abertas numa grade, como o Alt+Tab, com miniaturas; A
-  ou um clique leva à janela; X abre as opções (abrir, fechar ou finalizar a
-  tarefa, com confirmação). A janela em foco tem um selo verde. O máximo de colunas (padrão 3) fica em
-  Configurações › Hub.
-- Start dá Enter no teclado virtual, que oferece até 25 sugestões recentes (palavras e combinações),
-  com opção em Configurações › Hub. Ficam no `settings.toml`, sem criptografia, e
-  não entram no backup.
-- Atalhos sem padrão para abrir o HUB nas janelas ou no mixer, volume geral e do
-  app em foco (com um cartão que some sozinho), fechar o app em foco (duas vezes
-  finaliza) e alternar com o anterior.
-- Em Configurações › Atalhos, um interruptor para a opção do Windows que abre a
-  Xbox Game Bar pelo botão do controle. Enquanto ligada, um aviso discreto no
-  topo oferece desativá-la ou desconsiderar.
-- Configurações em duas colunas: à esquerda a busca e as seções App e Atalhos
-  (esta ainda vazia).
-- Em App: iniciar automaticamente com o Windows, iniciar minimizado, minimizar
-  para a bandeja, tipo de navegação (lateral ou superior) e comportamento ao
-  fechar.
-- Tela Backups: lista com busca e cadastro com nome, pastas e arquivos, destinos,
-  tamanho e prazo estimado, intervalos prontos e cron, espaço ocupado em cada
-  destino e cópia manual. Um backup salvo pode ser ativado, desativado ou
-  excluído, com a opção de apagar as cópias. Itens de mesmo nome ganham um
-  codinome (`sims-saves`), que pode ser levado às cópias antigas, e cada cópia
-  traz um `origens.txt` com o caminho de cada item. As cópias rodam no intervalo
-  enquanto o app está aberto (também na bandeja); horários perdidos não são
-  repostos. A pasta padrão fica em Configurações › Armazenamento, e os cadastros
-  em `%APPDATA%\WinControlled\backups.toml`.
-- Tema claro, escuro ou do sistema, e inglês ou português, pelos botões da barra
-  de título.
-- Ícone na bandeja: um clique abre a janela; o botão direito abre o menu.
-- Uma única cópia aberta por vez.
-
-As preferências são salvas em `%APPDATA%\WinControlled\settings.toml`, e as
-falhas em `WinControlled.log`, na mesma pasta.
-
-Estrutura e decisões: [ARCHITECTURE.md](ARCHITECTURE.md).
+Estrutura e decisões do projeto: [ARCHITECTURE.md](ARCHITECTURE.md).
