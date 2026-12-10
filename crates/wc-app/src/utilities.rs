@@ -4,7 +4,7 @@
 
 use std::{io, path::PathBuf};
 
-use wc_core::utilities::{self, CacheFolder, CleanReport, Roots, Utilities};
+use wc_core::utilities::{self, CacheFolder, CacheKind, CleanReport, Roots, Utilities};
 use windows::Win32::System::SystemInformation::GetSystemWindowsDirectoryW;
 
 use crate::elevated;
@@ -43,9 +43,9 @@ impl Utilities for WindowsUtilities {
         )
     }
 
-    fn clean_cache(&self) -> CleanReport {
+    fn clean_cache(&self, kinds: &[CacheKind]) -> CleanReport {
         match roots() {
-            Ok(roots) => utilities::clean(&roots, &elevate),
+            Ok(roots) => utilities::clean(&roots, kinds, &elevate),
             Err(error) => {
                 wc_core::log!("não foi possível achar a pasta do Windows: {error}");
                 CleanReport::default()

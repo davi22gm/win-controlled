@@ -19,7 +19,8 @@ pub type Elevate<'a> = dyn Fn(&str) -> io::Result<u32> + 'a;
 pub trait Utilities: Send + Sync {
     /// As pastas de cache que existem e quanto cada uma ocupa.
     fn scan_cache(&self) -> Vec<CacheFolder>;
-    fn clean_cache(&self) -> CleanReport;
+    /// Esvazia as pastas dos tipos pedidos.
+    fn clean_cache(&self, kinds: &[CacheKind]) -> CleanReport;
     fn reset_audio(&self) -> io::Result<()>;
     fn reset_network(&self) -> io::Result<()>;
 }
@@ -369,12 +370,12 @@ pub enum SystemPass {
     Declined,
 }
 
-/// Esvazia todas as pastas. As do usuário são limpas aqui mesmo; as do sistema,
+/// Esvazia as pastas de `kinds`. As do usuário são limpas aqui mesmo; as do sistema,
 /// só se sobrou algo nelas, e então com uma única permissão de administrador.
-pub fn clean(roots: &Roots, elevate: &Elevate) -> CleanReport {
+pub fn clean(roots: &Roots, kinds: &[CacheKind], elevate: &Elevate) -> CleanReport {
     let mut report = CleanReport::default();
     let mut system = Vec::new();
-    for kind in CacheKind::ALL {
+    for &kind in kinds {
         for path in kind.paths(roots) {
             let cleaned = clean_inside(&path);
             report.freed += cleaned.bytes;
@@ -596,7 +597,12 @@ mod tests {
             calls.borrow_mut().push(arguments.to_owned());
             Ok(0)
         };
-        let report = clean(&roots, &ask);
+        // Só a pasta pedida é esvaziada.
+        let report = clean(&roots, &[CacheKind::Prefetch], &ask);
+        assert_eq!(report.freed, 0);
+        assert!(roots.temp.join("x").exists());
+
+        let report = clean(&roots, &CacheKind::ALL, &ask);
         assert_eq!((report.freed, report.system), (35, SystemPass::NotNeeded));
         assert!(calls.borrow().is_empty());
 
@@ -612,13 +618,16 @@ mod tests {
                 .share_mode(0)
                 .open(windows.join("Temp").join("z"))
                 .unwrap();
-            let report = clean(&roots, &ask);
+            let report = clean(&roots, &CacheKind::ALL, &ask);
             assert_eq!(report.system, SystemPass::Done);
             // Um arquivo recém-apagado pode ainda constar por instantes.
             assert!(report.skipped >= 1);
             assert_eq!(calls.borrow().len(), 1);
             let refuse = |_: &str| Err(io::Error::other("recusado"));
-            assert_eq!(clean(&roots, &refuse).system, SystemPass::Declined);
+            assert_eq!(
+                clean(&roots, &CacheKind::ALL, &refuse).system,
+                SystemPass::Declined
+            );
             drop(locked);
         }
         fs::remove_dir_all(base).unwrap();

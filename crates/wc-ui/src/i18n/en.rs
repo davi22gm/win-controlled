@@ -182,6 +182,7 @@ pub const STRINGS: Strings = Strings {
     util_cache_action: "Clear cache",
     util_cache_total: "Total to free",
     util_cache_calculating: "Calculating…",
+    util_folder_clean: "Clear this folder",
     util_details_show: "View details",
     util_details_hide: "Hide details",
     util_cache_freed: "freed",

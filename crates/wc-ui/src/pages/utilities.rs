@@ -19,7 +19,8 @@ use super::{
 use crate::{
     assets::IconName,
     components::{
-        ButtonStyle, ScrollbarState, TextInput, TextInputEvent, button, icon, scroll_area,
+        ButtonStyle, ScrollbarState, TextInput, TextInputEvent, button, icon, row_icon_button,
+        scroll_area,
     },
     i18n::{Language, Strings},
     settings::Settings,
@@ -31,6 +32,8 @@ enum Tool {
     Audio,
     Network,
     Cache,
+    /// Uma única pasta do cache.
+    Folder(CacheKind),
 }
 
 /// Tempo para o usuário achar o aviso e ler.
@@ -50,7 +53,7 @@ pub struct UtilitiesPage {
     search: Entity<TextInput>,
     /// As pastas de cache; `None` até a primeira medição terminar.
     folders: Option<Vec<CacheFolder>>,
-    /// A utilidade em andamento; só uma por vez, por causa da permissão.
+    /// As utilidades em andamento.
     busy: Vec<Tool>,
     /// O aviso do resultado, na tela por um tempo.
     toast: Option<(Tool, Outcome)>,
@@ -140,7 +143,8 @@ impl UtilitiesPage {
                     match tool {
                         Tool::Audio => reset(utilities.reset_audio(), "reiniciar o áudio"),
                         Tool::Network => reset(utilities.reset_network(), "redefinir a rede"),
-                        Tool::Cache => Outcome::Cleaned(utilities.clean_cache()),
+                        Tool::Cache => Outcome::Cleaned(utilities.clean_cache(&CacheKind::ALL)),
+                        Tool::Folder(kind) => Outcome::Cleaned(utilities.clean_cache(&[kind])),
                     }
                 })
                 .await;
@@ -148,7 +152,7 @@ impl UtilitiesPage {
             let _ = this.update(cx, |this, cx| {
                 this.busy.retain(|running| *running != tool);
                 this.show_toast(tool, outcome, cx);
-                if tool == Tool::Cache {
+                if matches!(tool, Tool::Cache | Tool::Folder(_)) {
                     this.scan(cx);
                 }
                 cx.notify();
@@ -200,9 +204,13 @@ impl UtilitiesPage {
             (Tool::Audio, _) => (warning, strings.util_audio_error.to_owned()),
             (Tool::Network, Outcome::Done) => (ok, strings.util_network_done.to_owned()),
             (Tool::Network, _) => (warning, strings.util_network_error.to_owned()),
-            (Tool::Cache, Outcome::Cleaned(report)) => {
+            (Tool::Cache | Tool::Folder(_), Outcome::Cleaned(report)) => {
+                let name = match tool {
+                    Tool::Folder(kind) => format!("{}: ", folder_label(kind, strings)),
+                    _ => String::new(),
+                };
                 let mut text = format!(
-                    "{} {}",
+                    "{name}{} {}",
                     utilities::format_size(report.freed, comma),
                     strings.util_cache_freed
                 );
@@ -216,7 +224,7 @@ impl UtilitiesPage {
                     (ok, text)
                 }
             }
-            (Tool::Cache, _) => (warning, String::new()),
+            (Tool::Cache | Tool::Folder(_), _) => (warning, String::new()),
         };
         (name, color, text)
     }
@@ -366,7 +374,12 @@ impl UtilitiesPage {
                     .collect::<Vec<_>>()
                     .join("  ·  ");
                 // Sem leitura nem o que medir: não há número a mostrar.
-                let size = if folder.restricted && folder.bytes == 0 {
+                let kind = folder.kind;
+                let cleaning = busy || self.busy.contains(&Tool::Folder(kind));
+                let has_content = folder.bytes > 0 || folder.restricted;
+                let size = if self.busy.contains(&Tool::Folder(kind)) {
+                    strings.util_running.to_owned()
+                } else if folder.restricted && folder.bytes == 0 {
                     "—".to_owned()
                 } else {
                     size_text(folder.bytes, folder.restricted, comma)
@@ -398,6 +411,14 @@ impl UtilitiesPage {
                             .text_color(colors.text_secondary)
                             .child(size),
                     )
+                    .child(row_icon_button(
+                        ("util-folder", at),
+                        IconName::Trash,
+                        strings.util_folder_clean,
+                        has_content && !cleaning,
+                        colors,
+                        cx.listener(move |this, _, _, cx| this.run(Tool::Folder(kind), cx)),
+                    ))
             });
         let table = div()
             .flex()

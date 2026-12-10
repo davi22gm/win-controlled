@@ -182,6 +182,7 @@ pub const STRINGS: Strings = Strings {
     util_cache_action: "Limpar cache",
     util_cache_total: "Total a liberar",
     util_cache_calculating: "Calculando…",
+    util_folder_clean: "Limpar esta pasta",
     util_details_show: "Ver detalhes",
     util_details_hide: "Ocultar detalhes",
     util_cache_freed: "liberados",

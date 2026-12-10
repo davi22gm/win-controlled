@@ -253,6 +253,7 @@ pub struct Strings {
     pub util_cache_action: &'static str,
     pub util_cache_total: &'static str,
     pub util_cache_calculating: &'static str,
+    pub util_folder_clean: &'static str,
     pub util_details_show: &'static str,
     pub util_details_hide: &'static str,
     pub util_cache_freed: &'static str,
