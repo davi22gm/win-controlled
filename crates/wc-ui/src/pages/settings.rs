@@ -125,11 +125,15 @@ impl Section {
                 strings.scroll_speed_body,
                 strings.recents_title,
                 strings.recents_body,
-                strings.shots_folder_title,
                 strings.fallback_title,
                 strings.fallback_body,
             ],
-            Self::Storage => vec![strings.bk_storage_dir_title, strings.bk_storage_dir_body],
+            Self::Storage => vec![
+                strings.bk_storage_dir_title,
+                strings.bk_storage_dir_body,
+                strings.shots_folder_title,
+                strings.shots_folder_body,
+            ],
         }
     }
 }
@@ -537,7 +541,6 @@ impl SettingsPage {
             ))
             .child(self.render_scroll_speed(strings, colors, cx))
             .child(self.render_recents(strings, colors, cx))
-            .child(self.render_shots_folder(strings, colors, cx))
             .child(self.render_fallback(strings, colors, cx))
     }
 
@@ -699,7 +702,7 @@ impl SettingsPage {
         .detach();
     }
 
-    /// A pasta que um backup novo já traz como destino.
+    /// As pastas: a que um backup novo já traz como destino e a dos prints.
     fn render_storage(
         &self,
         strings: &'static Strings,
@@ -758,6 +761,7 @@ impl SettingsPage {
                     )
                     .child(div().flex().gap(px(8.)).child(choose).child(clear)),
             ))
+            .child(self.render_shots_folder(strings, colors, cx))
     }
 
     fn render_fallback(

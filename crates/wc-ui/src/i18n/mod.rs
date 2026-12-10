@@ -168,6 +168,7 @@ pub struct Strings {
     pub hub_show_keyboard: &'static str,
     pub hub_show_cursor: &'static str,
     pub hub_tv: &'static str,
+    pub hub_clear_recents: &'static str,
     pub hub_tv_preferences: &'static str,
     pub hub_hint_default: &'static str,
     pub scroll_speed_title: &'static str,

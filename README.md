@@ -99,11 +99,13 @@ cargo run -p wc-app --example make_icon
   pausa. Não é lembrado depois de fechar o app. A velocidade da rolagem (25% a
   250%) fica em Configurações › Hub ou na subopção Preferências do botão, no HUB.
 - As opções do HUB são teclado, cursor, Controle de TV, capturar tela,
-  Configurações (abre o app) e fechar. Duas têm subopção logo abaixo:
+  Configurações e fechar. Configurações abre um painel com as opções do Hub
+  (colunas, velocidade da rolagem, sugestões recentes e volume sem app em foco),
+  tudo pelo controle. Duas têm subopção logo abaixo:
   Preferências, no Controle de TV, e Atalhos, em Configurações (lista e edição
   pelo controle: A grava, X limpa, B fecha).
 - A captura esconde o HUB, salva um PNG do monitor em `Imagens\WinControlled`
-  (pasta editável em Configurações › Hub) e aparece na tela Prints de Tela.
+  (pasta editável em Configurações › Armazenamento) e aparece na tela Prints de Tela.
 - A tela carrega as miniaturas em blocos e só enquanto está aberta, filtra por
   hoje, ontem, semana e mês, e tem um visualizador com zoom pela roda, arrasto e
   setas laterais.

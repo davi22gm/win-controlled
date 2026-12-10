@@ -97,6 +97,7 @@ pub const STRINGS: Strings = Strings {
     hub_show_keyboard: "Exibir Teclado",
     hub_show_cursor: "Exibir Cursor",
     hub_tv: "Controle de TV",
+    hub_clear_recents: "Limpar sugestões recentes",
     hub_tv_preferences: "Preferências",
     hub_hint_default: "Padrão",
     scroll_speed_title: "Velocidade da rolagem",

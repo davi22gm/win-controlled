@@ -1,6 +1,7 @@
 //! O HUB: decide o que está aberto, responde aos atalhos e aos botões, e move o
 //! cursor. As janelas só desenham o estado daqui.
 
+mod config;
 mod grid;
 mod menu;
 mod mixer;
@@ -18,9 +19,9 @@ use std::{
 
 use async_channel::Receiver;
 use gpui::{
-    App, AppContext as _, Bounds, Context, Entity, EventEmitter, Global, ScrollHandle,
-    Subscription, Task, WindowBackgroundAppearance, WindowBounds, WindowHandle, WindowKind,
-    WindowOptions, point, px, size,
+    App, AppContext as _, Bounds, Context, Entity, Global, ScrollHandle, Subscription, Task,
+    WindowBackgroundAppearance, WindowBounds, WindowHandle, WindowKind, WindowOptions, point, px,
+    size,
 };
 use wc_core::{
     hub::{Binding, Chord, HubAction, HubInput, HubSystem, PadButton, PadState, Screen},
@@ -90,11 +91,6 @@ enum Held {
     CaretRight,
 }
 
-/// O HUB pede para a janela do app aparecer nas configurações.
-pub struct OpenSettings;
-
-impl EventEmitter<OpenSettings> for Hub {}
-
 struct GlobalHub(Entity<Hub>);
 
 impl Global for GlobalHub {}
@@ -146,6 +142,9 @@ pub struct Hub {
     below: bool,
     /// O painel de preferências do Controle de TV.
     tv_preferences: bool,
+    /// O painel de configurações e a linha marcada nele.
+    config: Option<usize>,
+    config_flips: [usize; config::ITEMS],
     cursor: bool,
     /// Os botões do mouse que o controle mantém apertados: esquerdo e direito.
     clicking: [bool; 2],
@@ -220,6 +219,8 @@ impl Hub {
                 option: None,
                 below: false,
                 tv_preferences: false,
+                config: None,
+                config_flips: [0; config::ITEMS],
                 cursor: false,
                 clicking: [false; 2],
                 flashed: None,
@@ -317,6 +318,8 @@ impl Hub {
                         self.record(None, cx);
                     } else if self.panel.is_some() {
                         self.close_panel(cx);
+                    } else if self.config.is_some() {
+                        self.close_config(cx);
                     } else if self.tv_preferences {
                         self.close_tv_preferences(cx);
                     } else if self.menu.is_some() {
@@ -506,15 +509,20 @@ impl Hub {
             self.option = self.keyboard.is_none().then_some(0);
             self.below = false;
             self.tile = None;
-            let screen = self.system.screen();
-            // O mixer ocupa a direita.
-            let width = screen.width as f32 / screen.scale - mixer::WIDTH;
-            self.grid.columns = columns(width, Settings::preferences(cx).hub_columns);
+            self.fit_grid(cx);
             self.watch_windows(cx);
             self.watch_audio(cx);
             self.level = None;
             self.refresh(cx);
         }
+    }
+
+    /// Quantas colunas a grade tem nesta tela.
+    fn fit_grid(&mut self, cx: &App) {
+        let screen = self.system.screen();
+        // O mixer ocupa a direita.
+        let width = screen.width as f32 / screen.scale - mixer::WIDTH;
+        self.grid.columns = columns(width, Settings::preferences(cx).hub_columns);
     }
 
     /// Guarda a palavra que ficou por terminar quando o teclado fecha.
@@ -556,6 +564,7 @@ impl Hub {
         self.grid.clear(cx);
         self.panel = None;
         self.tv_preferences = false;
+        self.config = None;
         self.mixer.clear(cx);
         self.level = None;
         self.menu = None;
@@ -578,6 +587,16 @@ impl Hub {
                     self.repeat(held, cx);
                 }
                 None => self.panel_button(button, cx),
+            }
+            return;
+        }
+        if self.config.is_some() {
+            match self.held_of(button) {
+                Some(held) => {
+                    self.repeating = Some((held, Instant::now() + REPEAT_AFTER));
+                    self.repeat(held, cx);
+                }
+                None => self.config_button(button, cx),
             }
             return;
         }
@@ -677,7 +696,7 @@ impl Hub {
     }
 
     fn held_of(&self, button: PadButton) -> Option<Held> {
-        if self.panel.is_some() || self.tv_preferences {
+        if self.panel.is_some() || self.tv_preferences || self.config.is_some() {
             return Some(Held::Move(match button {
                 PadButton::Up => Direction::Up,
                 PadButton::Down => Direction::Down,
@@ -735,6 +754,7 @@ impl Hub {
 
     fn repeat(&mut self, held: Held, cx: &mut Context<Self>) {
         match held {
+            Held::Move(direction) if self.config.is_some() => self.config_move(direction, cx),
             // No painel do Controle de TV, só os lados fazem algo.
             Held::Move(direction) if self.tv_preferences => {
                 if matches!(direction, Direction::Left | Direction::Right) {
@@ -1004,10 +1024,7 @@ impl Hub {
             1 => self.toggle_cursor(cx),
             2 => self.toggle_tv(cx),
             3 => self.take_screenshot(cx),
-            4 => {
-                self.close(cx);
-                cx.emit(OpenSettings);
-            }
+            4 => self.open_config(cx),
             _ => self.close(cx),
         }
     }

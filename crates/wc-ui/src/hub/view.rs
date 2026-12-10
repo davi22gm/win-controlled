@@ -596,6 +596,9 @@ impl Render for HubView {
         let tv_preferences = hub
             .tv_preferences
             .then(|| self.tv_preferences(strings, colors, cx));
+        let config = hub
+            .config
+            .map(|row| self.config(row, hub.config_flips, strings, colors, cx));
         let popup = hub
             .menu
             .as_ref()
@@ -648,5 +651,6 @@ impl Render for HubView {
             .children(popup)
             .children(panel)
             .children(tv_preferences)
+            .children(config)
     }
 }
