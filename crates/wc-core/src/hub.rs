@@ -521,6 +521,8 @@ pub trait HubSystem {
     fn tap(&self, key: u16, modifiers: &[u16]);
     /// Aperta ou solta um botão do mouse, o esquerdo ou o direito.
     fn mouse_button(&self, right: bool, down: bool);
+    /// Gira a roda do mouse; positivo para cima, 120 por dente.
+    fn scroll(&self, delta: i32);
     /// O monitor do programa em primeiro plano.
     fn screen(&self) -> Screen;
     /// Põe a janela por cima de tudo, sem tomar o foco, cobrindo a área dada.

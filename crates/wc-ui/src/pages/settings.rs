@@ -9,6 +9,7 @@ use gpui::{
 use wc_core::{
     Autostart, CloseBehavior, NavigationStyle, Preferences, backup,
     hub::{Binding, HubAction},
+    pointer::{MAX_SCROLL_SPEED, MIN_SCROLL_SPEED, step_scroll_speed},
     windows::MAX_COLUMNS,
 };
 
@@ -120,6 +121,8 @@ impl Section {
             Self::Hub => vec![
                 strings.hub_columns_title,
                 strings.hub_columns_body,
+                strings.scroll_speed_title,
+                strings.scroll_speed_body,
                 strings.recents_title,
                 strings.recents_body,
                 strings.shots_folder_title,
@@ -532,9 +535,60 @@ impl SettingsPage {
                 colors,
                 control,
             ))
+            .child(self.render_scroll_speed(strings, colors, cx))
             .child(self.render_recents(strings, colors, cx))
             .child(self.render_shots_folder(strings, colors, cx))
             .child(self.render_fallback(strings, colors, cx))
+    }
+
+    fn render_scroll_speed(
+        &self,
+        strings: &'static Strings,
+        colors: Palette,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let speed = Settings::preferences(cx)
+            .scroll_speed
+            .clamp(MIN_SCROLL_SPEED, MAX_SCROLL_SPEED);
+        let change = |id: &'static str, label: &'static str, faster: bool| {
+            let next = step_scroll_speed(speed, faster);
+            button(
+                id,
+                label,
+                ButtonStyle::Secondary,
+                next != speed,
+                colors,
+                cx.listener(move |_, _, _, cx| {
+                    Settings::set_scroll_speed(next, cx);
+                    cx.notify();
+                }),
+            )
+        };
+        let slower = change("scroll-speed-less", "−", false);
+        let faster = change("scroll-speed-more", "+", true);
+        let control = div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(10.))
+            .child(slower)
+            .child(
+                div()
+                    .w(px(44.))
+                    .flex()
+                    .justify_center()
+                    .child(format!("{speed}%")),
+            )
+            .child(faster);
+        setting_row(
+            strings.scroll_speed_title,
+            strings.scroll_speed_body,
+            None,
+            &self.query(cx),
+            &[],
+            colors,
+            control,
+        )
     }
 
     fn choose_shots_folder(&mut self, cx: &mut Context<Self>) {

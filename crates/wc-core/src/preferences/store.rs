@@ -330,6 +330,7 @@ mod tests {
             muted_vibration: vec!["pad".into()],
             hide_game_bar_notice: true,
             hub_columns: 2,
+            scroll_speed: 175,
             recent_suggestions: false,
             recents: vec![crate::recent::Recent {
                 text: "ola".into(),

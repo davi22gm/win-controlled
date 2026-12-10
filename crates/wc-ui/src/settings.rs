@@ -6,6 +6,7 @@ use wc_core::{
     ThemePreference, WindowPlacement,
     backup::merge_settings,
     hub::{Binding, HubAction},
+    pointer::{MAX_SCROLL_SPEED, MIN_SCROLL_SPEED},
     preferences::PreferencesWriter,
     profile::ControllerProfiles,
     recent::{Recent, remember},
@@ -147,6 +148,12 @@ impl Settings {
     pub fn set_hub_columns(columns: u8, cx: &mut App) {
         Self::update(cx, |preferences| {
             preferences.hub_columns = columns.clamp(1, MAX_COLUMNS);
+        });
+    }
+
+    pub fn set_scroll_speed(speed: u8, cx: &mut App) {
+        Self::update(cx, |preferences| {
+            preferences.scroll_speed = speed.clamp(MIN_SCROLL_SPEED, MAX_SCROLL_SPEED);
         });
     }
 

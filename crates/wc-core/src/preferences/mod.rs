@@ -103,6 +103,8 @@ pub struct Preferences {
     pub hide_game_bar_notice: bool,
     /// O máximo de colunas da grade de janelas no HUB.
     pub hub_columns: u8,
+    /// A velocidade da rolagem no Controle de TV, em % da original.
+    pub scroll_speed: u8,
     /// Mostrar as sugestões recentes no teclado virtual.
     pub recent_suggestions: bool,
     /// Palavras e combinações usadas no teclado virtual, a mais nova primeiro.
@@ -135,6 +137,7 @@ impl Default for Preferences {
             muted_vibration: Vec::new(),
             hide_game_bar_notice: false,
             hub_columns: crate::windows::DEFAULT_COLUMNS,
+            scroll_speed: crate::pointer::DEFAULT_SCROLL_SPEED,
             recent_suggestions: true,
             recents: Vec::new(),
             screenshots_dir: None,

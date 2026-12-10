@@ -30,8 +30,8 @@ use windows::Win32::{
         Input::KeyboardAndMouse::{
             INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBD_EVENT_FLAGS, KEYBDINPUT,
             KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, MOUSEEVENTF_LEFTDOWN,
-            MOUSEEVENTF_LEFTUP, MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP, MOUSEINPUT, SendInput,
-            VIRTUAL_KEY,
+            MOUSEEVENTF_LEFTUP, MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP, MOUSEEVENTF_WHEEL,
+            MOUSEINPUT, SendInput, VIRTUAL_KEY,
         },
         WindowsAndMessaging::{
             CallNextHookEx, GWL_EXSTYLE, GWL_STYLE, GetForegroundWindow, GetMessageW,
@@ -465,6 +465,20 @@ impl HubSystem for WindowsHub {
             Anonymous: INPUT_0 {
                 mi: MOUSEINPUT {
                     dwFlags: flags,
+                    ..Default::default()
+                },
+            },
+        }]);
+    }
+
+    fn scroll(&self, delta: i32) {
+        send(&[INPUT {
+            r#type: INPUT_MOUSE,
+            Anonymous: INPUT_0 {
+                mi: MOUSEINPUT {
+                    // O Windows lê o número com sinal.
+                    mouseData: delta as u32,
+                    dwFlags: MOUSEEVENTF_WHEEL,
                     ..Default::default()
                 },
             },

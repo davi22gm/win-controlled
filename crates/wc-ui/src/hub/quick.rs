@@ -320,17 +320,13 @@ impl Render for CardView {
                 )
                 .when_some(card.volume, |card, volume| {
                     card.child(
-                        div()
-                            .h(px(8.))
-                            .rounded_full()
-                            .overflow_hidden()
-                            .bg(colors.selected)
-                            .child(
-                                div()
-                                    .h_full()
-                                    .w(relative(f32::from(volume) / 100.))
-                                    .bg(colors.accent),
-                            ),
+                        div().h(px(8.)).rounded_full().bg(colors.selected).child(
+                            div()
+                                .h_full()
+                                .rounded_full()
+                                .w(relative(f32::from(volume) / 100.))
+                                .bg(colors.accent),
+                        ),
                     )
                 })
                 .when_some(card.message, |card, message| {

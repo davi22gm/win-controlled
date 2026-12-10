@@ -92,8 +92,16 @@ cargo run -p wc-app --example make_icon
   devolve ao fechar, depois que os botões são soltos. Com o teclado virtual
   aberto o foco volta ao programa, que precisa dele para receber o texto. Jogos
   que leem o controle mesmo sem foco continuam recebendo.
-- As opções do HUB são teclado, cursor, capturar tela, Atalhos (lista e edição
-  pelo controle: A grava, X limpa, B fecha), Configurações (abre o app) e fechar.
+- Controle de TV, para usar o PC do sofá: o analógico esquerdo rola, o
+  direcional vira as setas do teclado e o cursor aparece ao mover o analógico
+  direito, sumindo 3 segundos depois de parar (RT e LT clicam enquanto ele está
+  na tela). Ligar fecha o HUB; com o HUB ou o teclado abertos o modo fica em
+  pausa. Não é lembrado depois de fechar o app. A velocidade da rolagem (25% a
+  250%) fica em Configurações › Hub ou na subopção Preferências do botão, no HUB.
+- As opções do HUB são teclado, cursor, Controle de TV, capturar tela,
+  Configurações (abre o app) e fechar. Duas têm subopção logo abaixo:
+  Preferências, no Controle de TV, e Atalhos, em Configurações (lista e edição
+  pelo controle: A grava, X limpa, B fecha).
 - A captura esconde o HUB, salva um PNG do monitor em `Imagens\WinControlled`
   (pasta editável em Configurações › Hub) e aparece na tela Prints de Tela.
 - A tela carrega as miniaturas em blocos e só enquanto está aberta, filtra por

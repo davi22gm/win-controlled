@@ -6,6 +6,8 @@ mod menu;
 mod mixer;
 mod quick;
 pub(crate) mod shortcuts;
+mod tv;
+mod tv_preferences;
 mod view;
 
 use std::{
@@ -55,6 +57,22 @@ const DOCK_HEIGHT: f32 = 534.;
 /// Os botões das opções no alto do HUB.
 const OPTIONS: usize = 6;
 
+/// O que fica logo abaixo de uma opção do alto.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Suboption {
+    TvPreferences,
+    Shortcuts,
+}
+
+/// A subopção da opção `option`, se ela tiver uma.
+fn suboption(option: usize) -> Option<Suboption> {
+    match option {
+        2 => Some(Suboption::TvPreferences),
+        4 => Some(Suboption::Shortcuts),
+        _ => None,
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Direction {
     Up,
@@ -88,6 +106,7 @@ pub struct Hub {
     audio: Arc<dyn AudioMixer>,
     mixer: mixer::Mixer,
     quick: quick::Quick,
+    tv: tv::Tv,
     /// O painel de atalhos.
     panel: Option<shortcuts::Panel>,
     /// A gravação já vê os botões: antes, espera soltar o que a iniciou.
@@ -123,6 +142,10 @@ pub struct Hub {
     /// A opção do alto marcada. Sem ela, `tile` nem `level`, a navegação é no
     /// teclado.
     option: Option<usize>,
+    /// A marcação desceu da opção para a subopção dela.
+    below: bool,
+    /// O painel de preferências do Controle de TV.
+    tv_preferences: bool,
     cursor: bool,
     /// Os botões do mouse que o controle mantém apertados: esquerdo e direito.
     clicking: [bool; 2],
@@ -173,6 +196,7 @@ impl Hub {
                 audio,
                 mixer: mixer::Mixer::default(),
                 quick: quick::Quick::default(),
+                tv: tv::Tv::default(),
                 panel: None,
                 armed: true,
                 rejected: false,
@@ -194,6 +218,8 @@ impl Hub {
                 open: false,
                 keyboard: None,
                 option: None,
+                below: false,
+                tv_preferences: false,
                 cursor: false,
                 clicking: [false; 2],
                 flashed: None,
@@ -246,6 +272,11 @@ impl Hub {
         self.open || self.keyboard.is_some()
     }
 
+    /// Ligado pelo usuário ou mostrado pelo modo TV.
+    fn cursor_visible(&self) -> bool {
+        self.cursor || self.tv.cursor
+    }
+
     /// Com o teclado virtual aberto, o foco fica no programa que recebe o
     /// texto.
     fn wants_focus(&self) -> bool {
@@ -254,7 +285,7 @@ impl Hub {
 
     /// Diz ao sistema o quanto ler: tudo com algo na tela, senão só os atalhos.
     fn sync_listening(&mut self, cx: &App) {
-        let everything = self.showing() || self.cursor || self.recording.is_some();
+        let everything = self.showing() || self.cursor || self.tv.on || self.recording.is_some();
         let shortcuts = &Settings::preferences(cx).shortcuts;
         let keys: Vec<u16> = HubAction::ALL
             .into_iter()
@@ -286,6 +317,8 @@ impl Hub {
                         self.record(None, cx);
                     } else if self.panel.is_some() {
                         self.close_panel(cx);
+                    } else if self.tv_preferences {
+                        self.close_tv_preferences(cx);
                     } else if self.menu.is_some() {
                         self.close_menu(cx);
                     } else {
@@ -350,6 +383,7 @@ impl Hub {
                 }
                 self.sync_enter(&before, cx);
                 self.sync_clicks();
+                self.sync_tv(cx);
                 self.sync_ticking(cx);
                 // O foco esperava os botões serem soltos.
                 if self.focused && !self.wants_focus() && self.pad.held.is_empty() {
@@ -377,7 +411,7 @@ impl Hub {
     /// RT segura o botão esquerdo do mouse e LT o direito, para clicar e
     /// arrastar, enquanto o cursor do controle está na tela.
     fn sync_clicks(&mut self) {
-        let enabled = self.cursor && self.recording.is_none();
+        let enabled = self.cursor_visible() && self.recording.is_none();
         for (side, trigger) in [PadButton::RT, PadButton::LT].into_iter().enumerate() {
             let combines = trigger == PadButton::LT && self.keyboard.is_some();
             let down = clicking(
@@ -470,6 +504,7 @@ impl Hub {
             self.open = true;
             self.leaving = None;
             self.option = self.keyboard.is_none().then_some(0);
+            self.below = false;
             self.tile = None;
             let screen = self.system.screen();
             // O mixer ocupa a direita.
@@ -510,7 +545,7 @@ impl Hub {
 
     fn toggle_cursor(&mut self, cx: &mut Context<Self>) {
         self.cursor = !self.cursor;
-        self.system.controller_cursor(self.cursor);
+        self.system.controller_cursor(self.cursor_visible());
         self.sync_clicks();
         self.refresh(cx);
     }
@@ -520,6 +555,7 @@ impl Hub {
         self.tile = None;
         self.grid.clear(cx);
         self.panel = None;
+        self.tv_preferences = false;
         self.mixer.clear(cx);
         self.level = None;
         self.menu = None;
@@ -545,6 +581,16 @@ impl Hub {
             }
             return;
         }
+        if self.tv_preferences {
+            match self.held_of(button) {
+                Some(held) => {
+                    self.repeating = Some((held, Instant::now() + REPEAT_AFTER));
+                    self.repeat(held, cx);
+                }
+                None => self.tv_preferences_button(button, cx),
+            }
+            return;
+        }
         // Com o popup aberto, só ele responde.
         if self.menu.is_some() && !matches!(button, PadButton::Up | PadButton::Down) {
             match button {
@@ -561,6 +607,7 @@ impl Hub {
             self.chip = None;
             self.level = None;
             self.option = Some(shoulder(self.option, forward));
+            self.below = false;
             cx.notify();
             return;
         }
@@ -575,7 +622,10 @@ impl Hub {
         }
         match button {
             PadButton::A => match (self.option, self.tile) {
-                (Some(option), _) => self.choose(option, cx),
+                (Some(option), _) => match suboption(option).filter(|_| self.below) {
+                    Some(below) => self.choose_below(below, cx),
+                    None => self.choose(option, cx),
+                },
                 (None, Some(tile)) => self.switch_to(tile, cx),
                 // No mixer, A escolhe o canal para ajustar, e de novo o solta.
                 (None, None) if self.level.is_some() => {
@@ -627,7 +677,7 @@ impl Hub {
     }
 
     fn held_of(&self, button: PadButton) -> Option<Held> {
-        if self.panel.is_some() {
+        if self.panel.is_some() || self.tv_preferences {
             return Some(Held::Move(match button {
                 PadButton::Up => Direction::Up,
                 PadButton::Down => Direction::Down,
@@ -685,6 +735,12 @@ impl Hub {
 
     fn repeat(&mut self, held: Held, cx: &mut Context<Self>) {
         match held {
+            // No painel do Controle de TV, só os lados fazem algo.
+            Held::Move(direction) if self.tv_preferences => {
+                if matches!(direction, Direction::Left | Direction::Right) {
+                    self.nudge_scroll_speed(direction == Direction::Right, cx);
+                }
+            }
             Held::Move(direction @ (Direction::Left | Direction::Right))
                 if self.level.is_some() && self.editing && self.menu.is_none() =>
             {
@@ -768,7 +824,11 @@ impl Hub {
                 Direction::Down | Direction::Right => {}
             }
         } else if let Some(option) = self.option {
+            let below = std::mem::take(&mut self.below);
             match direction {
+                // Para baixo, a subopção vem antes das janelas.
+                Direction::Down if !below && suboption(option).is_some() => self.below = true,
+                Direction::Up if below => {}
                 // À esquerda da primeira opção estão as janelas.
                 Direction::Left if option == 0 && count > 0 => {
                     self.option = None;
@@ -929,14 +989,21 @@ impl Hub {
         cx.notify();
     }
 
-    /// Uma das opções do alto: teclado, cursor, print, atalhos, configurações ou
-    /// fechar.
+    fn choose_below(&mut self, below: Suboption, cx: &mut Context<Self>) {
+        match below {
+            Suboption::TvPreferences => self.open_tv_preferences(cx),
+            Suboption::Shortcuts => self.open_panel(cx),
+        }
+    }
+
+    /// Uma das opções do alto: teclado, cursor, controle de TV, print,
+    /// configurações ou fechar.
     fn choose(&mut self, option: usize, cx: &mut Context<Self>) {
         match option {
             0 => self.toggle_keyboard(cx),
             1 => self.toggle_cursor(cx),
-            2 => self.take_screenshot(cx),
-            3 => self.open_panel(cx),
+            2 => self.toggle_tv(cx),
+            3 => self.take_screenshot(cx),
             4 => {
                 self.close(cx);
                 cx.emit(OpenSettings);
@@ -986,6 +1053,8 @@ impl Hub {
     fn refresh(&mut self, cx: &mut Context<Self>) {
         self.sync_block();
         self.sync_listening(cx);
+        // Abrir ou fechar o HUB pausa ou retoma o modo TV.
+        self.sync_tv(cx);
         // Uma janela é desenhada ao abrir, e o desenho lê o HUB: elas só podem
         // ser abertas depois que esta alteração terminar.
         let hub = cx.entity();
@@ -1236,6 +1305,12 @@ mod tests {
         assert_eq!(focus_step(true, false, true), Focus::Return);
         assert_eq!(focus_step(true, true, true), Focus::Keep);
         assert_eq!(focus_step(false, false, true), Focus::Keep);
+    }
+
+    #[test]
+    fn only_tv_and_settings_have_a_suboption() {
+        let found: Vec<_> = (0..OPTIONS).filter_map(suboption).collect();
+        assert_eq!(found, [Suboption::TvPreferences, Suboption::Shortcuts]);
     }
 
     #[test]

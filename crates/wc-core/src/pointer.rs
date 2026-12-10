@@ -6,6 +6,43 @@ const DEAD_ZONE: f32 = 0.12;
 /// Em quanto tempo a velocidade alcança a pedida; tira os trancos do analógico.
 const SMOOTHING: f32 = 0.035;
 
+/// Folga maior que a do cursor: rolar sem querer atrapalha mais.
+const SCROLL_DEAD_ZONE: f32 = 0.2;
+/// Unidades da roda por segundo no fundo; 120 são um dente dela.
+const SCROLL_SPEED: f32 = 1800.;
+
+/// A velocidade da rolagem escolhida pelo usuário, em % da original.
+pub const DEFAULT_SCROLL_SPEED: u8 = 100;
+pub const MIN_SCROLL_SPEED: u8 = 25;
+pub const MAX_SCROLL_SPEED: u8 = 250;
+const SCROLL_SPEED_STEP: u8 = 25;
+
+/// A velocidade um passo acima ou abaixo, sem sair dos limites.
+pub fn step_scroll_speed(speed: u8, faster: bool) -> u8 {
+    let next = if faster {
+        speed.saturating_add(SCROLL_SPEED_STEP)
+    } else {
+        speed.saturating_sub(SCROLL_SPEED_STEP)
+    };
+    next.clamp(MIN_SCROLL_SPEED, MAX_SCROLL_SPEED)
+}
+
+/// Se o analógico saiu do centro o bastante para mover o cursor.
+pub fn moves(x: f32, y: f32) -> bool {
+    x.hypot(y) > DEAD_ZONE
+}
+
+/// Quanto a roda gira em `seconds` com o analógico em `y`, na velocidade
+/// `speed` (%); positivo para cima.
+pub fn scroll(y: f32, seconds: f32, speed: u8) -> f32 {
+    let speed = f32::from(speed.clamp(MIN_SCROLL_SPEED, MAX_SCROLL_SPEED)) / 100.;
+    if y.abs() <= SCROLL_DEAD_ZONE {
+        return 0.;
+    }
+    let travel = ((y.abs() - SCROLL_DEAD_ZONE) / (1. - SCROLL_DEAD_ZONE)).min(1.);
+    (0.2 * travel + 0.8 * travel * travel) * SCROLL_SPEED * speed * seconds * y.signum()
+}
+
 /// A velocidade que o analógico pede, em pixels por segundo: devagar perto do
 /// centro, para mirar, e rápida no fundo. O eixo vertical da tela cresce para
 /// baixo.
@@ -134,6 +171,22 @@ mod tests {
         assert!(total(0.35) > 0 && total(1.) > total(0.35) * 8);
         assert!(motion.step(0., 1., 0.05, 1.).1 < 0);
         assert_eq!(motion.step(0., 0., 0.05, 1.), (0, 0));
+    }
+
+    #[test]
+    fn the_wheel_follows_the_stick_and_rests_in_the_middle() {
+        let at = |y| scroll(y, 1., DEFAULT_SCROLL_SPEED);
+        assert_eq!(at(0.15), 0.);
+        assert!(at(1.) > at(0.5) && at(0.5) > 0.);
+        assert_eq!(at(-1.), -at(1.));
+        assert_eq!(scroll(1., 1., 200), 2. * at(1.));
+    }
+
+    #[test]
+    fn the_scroll_speed_steps_stay_in_range() {
+        assert_eq!(step_scroll_speed(DEFAULT_SCROLL_SPEED, true), 125);
+        assert_eq!(step_scroll_speed(MIN_SCROLL_SPEED, false), MIN_SCROLL_SPEED);
+        assert_eq!(step_scroll_speed(MAX_SCROLL_SPEED, true), MAX_SCROLL_SPEED);
     }
 
     #[test]

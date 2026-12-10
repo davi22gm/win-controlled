@@ -12,7 +12,7 @@ use wc_core::{
     windows::MARGIN,
 };
 
-use super::{Hub, mixer};
+use super::{Hub, mixer, suboption};
 use crate::{
     assets::IconName, components::icon, i18n::Strings, settings::Settings, shell::FONT_FAMILY,
     theme::Palette,
@@ -82,6 +82,7 @@ impl HubView {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn option(
         &self,
         index: usize,
@@ -89,18 +90,51 @@ impl HubView {
         label: &'static str,
         marked: bool,
         active: bool,
+        // O nome da subopção e se ela está marcada.
+        below: Option<(&'static str, bool)>,
         colors: Palette,
     ) -> impl IntoElement + use<> {
         let hub = self.hub.clone();
+        let below = below.map(|(label, marked)| {
+            let hub = self.hub.clone();
+            div()
+                .id(("hub-suboption", index))
+                .w(px(132.))
+                .h(px(34.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(px(10.))
+                .border_2()
+                .border_color(if marked { colors.accent } else { colors.border })
+                .bg(colors.raised)
+                .text_color(colors.text)
+                .text_size(px(12.5))
+                .when(marked, |below| {
+                    below.bg(colors.accent).text_color(colors.on_accent)
+                })
+                .cursor_pointer()
+                .on_click(move |_, _, cx| {
+                    let hub = hub.clone();
+                    cx.defer(move |cx| {
+                        hub.update(cx, |hub, cx| {
+                            if let Some(below) = suboption(index) {
+                                hub.choose_below(below, cx);
+                            }
+                        });
+                    });
+                })
+                .child(label)
+        });
         let (background, foreground) = if active {
             (colors.accent, colors.on_accent)
         } else {
             (colors.raised, colors.text)
         };
-        div()
+        let main = div()
             .id(("hub-option", index))
             .relative()
-            .w(px(148.))
+            .w(px(132.))
             .h(px(96.))
             .flex()
             .flex_col()
@@ -131,7 +165,13 @@ impl HubView {
                     16.,
                     foreground,
                 )))
-            })
+            });
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(8.))
+            .child(main)
+            .children(below)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -368,6 +408,11 @@ impl Render for HubView {
         let strings = Settings::strings(cx);
         let hub = self.hub.read(cx);
         let (open, option, cursor) = (hub.open, hub.option, hub.cursor);
+        let tv = hub.tv.on;
+        let below = hub.below;
+        // Com a marcação na subopção, a opção de cima não aparece marcada.
+        let marked = |at| option == Some(at) && !(below && suboption(at).is_some());
+        let marked_below = |at| option == Some(at) && below;
         // Já fechado, a janela só espera os botões serem soltos.
         let closed = !hub.showing();
         let keyboard = hub.keyboard.clone();
@@ -379,16 +424,19 @@ impl Render for HubView {
         // Com o teclado aberto, LB e RB movem o cursor de texto.
         let shoulder = |name: &'static str, button| {
             keyboard.is_none().then(|| {
-                div()
-                    .flex()
-                    .items_center()
-                    .child(hint(&[name], "", pad.holds(button), colors))
+                div().h(px(96.)).flex().items_center().child(hint(
+                    &[name],
+                    "",
+                    pad.holds(button),
+                    colors,
+                ))
             })
         };
         let options = open.then(|| {
             div()
                 .flex()
                 .justify_center()
+                .items_start()
                 .gap(px(14.))
                 .pt(px(36.))
                 .children(shoulder("LB", PadButton::LB))
@@ -396,48 +444,54 @@ impl Render for HubView {
                     0,
                     IconName::Keyboard,
                     strings.hub_show_keyboard,
-                    option == Some(0),
+                    marked(0),
                     keyboard.is_some(),
+                    None,
                     colors,
                 ))
                 .child(self.option(
                     1,
                     IconName::Pointer,
                     strings.hub_show_cursor,
-                    option == Some(1),
+                    marked(1),
                     cursor,
+                    None,
                     colors,
                 ))
                 .child(self.option(
                     2,
-                    IconName::Camera,
-                    strings.hub_screenshot,
-                    option == Some(2),
-                    false,
+                    IconName::Monitor,
+                    strings.hub_tv,
+                    marked(2),
+                    tv,
+                    Some((strings.hub_tv_preferences, marked_below(2))),
                     colors,
                 ))
                 .child(self.option(
                     3,
-                    IconName::Keyboard,
-                    strings.nav_shortcuts,
-                    option == Some(3),
+                    IconName::Camera,
+                    strings.hub_screenshot,
+                    marked(3),
                     false,
+                    None,
                     colors,
                 ))
                 .child(self.option(
                     4,
                     IconName::Settings,
                     strings.nav_settings,
-                    option == Some(4),
+                    marked(4),
                     false,
+                    Some((strings.nav_shortcuts, marked_below(4))),
                     colors,
                 ))
                 .child(self.option(
                     5,
                     IconName::Close,
                     strings.hub_close,
-                    option == Some(5),
+                    marked(5),
                     false,
+                    None,
                     colors,
                 ))
                 .children(shoulder("RB", PadButton::RB))
@@ -539,6 +593,9 @@ impl Render for HubView {
             .panel
             .as_ref()
             .map(|panel| self.shortcuts(panel, hub.recording, hub.rejected, strings, colors, cx));
+        let tv_preferences = hub
+            .tv_preferences
+            .then(|| self.tv_preferences(strings, colors, cx));
         let popup = hub
             .menu
             .as_ref()
@@ -590,5 +647,6 @@ impl Render for HubView {
             )
             .children(popup)
             .children(panel)
+            .children(tv_preferences)
     }
 }
