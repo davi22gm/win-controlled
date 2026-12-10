@@ -49,7 +49,8 @@ impl BackupsPage {
     }
 
     pub fn close_dialog(&mut self, cx: &mut Context<Self>) {
-        if self.dialog.take().is_some() {
+        let delete = self.dialog.take().is_some();
+        if self.rename_dialog.take().is_some() || delete {
             cx.notify();
         }
     }

@@ -1,12 +1,13 @@
 //! Onde as cópias ficam: `destino\nome-do-backup\aaaa-mm-dd-hh-mm-ss`.
 
 use std::{
+    ffi::OsString,
     fs, io,
     path::{Path, PathBuf},
     sync::atomic::AtomicBool,
 };
 
-use super::{clock::LocalTime, measure};
+use super::{ORIGINS, clock::LocalTime, measure, names::ARROW};
 
 /// Sufixo de uma cópia ainda sendo montada.
 pub const PARTIAL: &str = ".partial";
@@ -79,6 +80,132 @@ fn list(destination: &Path, name: &str) -> io::Result<Vec<PathBuf>> {
     Ok(copies)
 }
 
+/// Um item que muda de nome dentro das cópias.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Rename {
+    pub from: OsString,
+    pub to: OsString,
+}
+
+/// O resultado de procurar ou renomear nas cópias.
+#[derive(Debug, Default)]
+pub struct Renamed {
+    /// Em quantas cópias há (ou houve) o que renomear.
+    pub copies: usize,
+    /// Destinos inacessíveis ou em que algo falhou.
+    pub failed: Vec<PathBuf>,
+}
+
+/// Quantas cópias têm algum dos itens que mudariam de nome. Nada é alterado.
+pub fn affected(destinations: &[PathBuf], name: &str, renames: &[Rename]) -> Renamed {
+    each_copy(destinations, name, |copy| {
+        Ok(renames
+            .iter()
+            .any(|rename| exists(&copy.join(&rename.from))))
+    })
+}
+
+/// Renomeia os itens dentro de cada cópia, sem nunca sobrescrever: onde o nome
+/// novo já existe, o item fica como está.
+pub fn rename_items(destinations: &[PathBuf], name: &str, renames: &[Rename]) -> Renamed {
+    each_copy(destinations, name, |copy| rename_in(copy, renames))
+}
+
+/// Aplica `act` a cada cópia; ele diz se a cópia conta. A falha em um destino
+/// não impede os demais.
+fn each_copy(
+    destinations: &[PathBuf],
+    name: &str,
+    act: impl Fn(&Path) -> io::Result<bool>,
+) -> Renamed {
+    let mut result = Renamed::default();
+    for destination in destinations {
+        let done = list(destination, name).and_then(|copies| {
+            let mut outcome = Ok(());
+            for copy in copies {
+                match act(&copy) {
+                    Ok(counts) => result.copies += usize::from(counts),
+                    Err(error) => outcome = Err(error),
+                }
+            }
+            outcome
+        });
+        if let Err(error) = done {
+            crate::log!(
+                "não foi possível renomear em {}: {error}",
+                destination.display()
+            );
+            result.failed.push(destination.clone());
+        }
+    }
+    result
+}
+
+fn exists(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_ok()
+}
+
+fn rename_in(copy: &Path, renames: &[Rename]) -> io::Result<bool> {
+    // Primeiro para um nome provisório, para dois itens poderem trocar de nome.
+    let mut moved = Vec::new();
+    let mut outcome = Ok(());
+    for (index, rename) in renames.iter().enumerate() {
+        let from = copy.join(&rename.from);
+        if !exists(&from) {
+            continue;
+        }
+        let temporary = copy.join(format!(".renaming-{index}"));
+        match fs::rename(&from, &temporary) {
+            Ok(()) => moved.push((temporary, rename)),
+            Err(error) => outcome = Err(error),
+        }
+    }
+    // Os que não têm para onde ir voltam antes de os outros ocuparem os nomes.
+    let (blocked, free): (Vec<_>, Vec<_>) = moved
+        .into_iter()
+        .partition(|(_, rename)| exists(&copy.join(&rename.to)));
+    for (temporary, rename) in blocked {
+        outcome = outcome.and(fs::rename(temporary, copy.join(&rename.from)));
+    }
+    let mut done = Vec::new();
+    for (temporary, rename) in free {
+        match fs::rename(&temporary, copy.join(&rename.to)) {
+            Ok(()) => done.push(rename),
+            Err(error) => {
+                outcome = Err(error);
+                outcome = outcome.and(fs::rename(temporary, copy.join(&rename.from)));
+            }
+        }
+    }
+    if !done.is_empty() {
+        outcome = outcome.and(rename_origins(copy, &done));
+    }
+    outcome.map(|()| !done.is_empty())
+}
+
+/// Leva os nomes novos para a lista de origens da cópia, se ela tiver uma.
+fn rename_origins(copy: &Path, done: &[&Rename]) -> io::Result<()> {
+    let path = copy.join(ORIGINS);
+    let text = match fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error),
+    };
+    let updated: String = text
+        .lines()
+        .map(|line| {
+            let renamed = line.split_once(ARROW).and_then(|(name, source)| {
+                let rename = done
+                    .iter()
+                    .find(|rename| rename.from.to_string_lossy() == name)?;
+                Some(format!("{}{ARROW}{source}", rename.to.to_string_lossy()))
+            });
+            format!("{}\n", renamed.as_deref().unwrap_or(line))
+        })
+        .collect();
+    fs::write(path, updated)
+}
+
 /// Remove de `folder` o que uma queda deixou pela metade. Só as pastas
 /// `data.partial`, criadas pelo próprio app.
 pub fn discard_partials(folder: &Path) -> io::Result<()> {
@@ -133,6 +260,54 @@ mod tests {
         for name in ["2026-12-07", "2026-12-07-20-00-005", "2026_12_07_20_00_05"] {
             assert!(!is_stamp(name), "{name}");
         }
+    }
+
+    #[test]
+    fn items_are_renamed_inside_old_copies_without_overwriting() {
+        let dir = std::env::temp_dir().join(format!("wc-backups-rename-{}", std::process::id()));
+        let sims = folder(&dir, "Sims");
+        let (first, second) = (
+            sims.join("2026-12-07-20-00-05"),
+            sims.join("2026-12-08-20-00-05m"),
+        );
+        fs::create_dir_all(first.join("saves")).unwrap();
+        fs::write(first.join(ORIGINS), format!("saves{ARROW}C:\\a\\saves\n")).unwrap();
+        // Nesta o nome novo já está ocupado.
+        fs::create_dir_all(second.join("saves")).unwrap();
+        fs::create_dir_all(second.join("sims-saves")).unwrap();
+
+        let destinations = [dir.clone(), dir.join("sem-disco")];
+        let renames = [Rename {
+            from: "saves".into(),
+            to: "sims-saves".into(),
+        }];
+        assert_eq!(affected(&destinations, "Sims", &renames).copies, 2);
+        let result = rename_items(&destinations, "Sims", &renames);
+        assert_eq!(result.copies, 1);
+        assert_eq!(result.failed, [dir.join("sem-disco")]);
+        assert!(first.join("sims-saves").is_dir() && !first.join("saves").exists());
+        assert!(
+            fs::read_to_string(first.join(ORIGINS))
+                .unwrap()
+                .starts_with("sims-saves")
+        );
+        assert!(second.join("saves").is_dir() && second.join("sims-saves").is_dir());
+
+        // Dois itens podem trocar de nome entre si.
+        fs::write(first.join("outro"), "o").unwrap();
+        let swap = [
+            Rename {
+                from: "sims-saves".into(),
+                to: "outro".into(),
+            },
+            Rename {
+                from: "outro".into(),
+                to: "sims-saves".into(),
+            },
+        ];
+        rename_items(std::slice::from_ref(&dir), "Sims", &swap);
+        assert!(first.join("outro").is_dir() && first.join("sims-saves").is_file());
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

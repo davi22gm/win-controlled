@@ -80,6 +80,9 @@ do GPUI Kit, não da Zed Industries). Para atualizar, suba junto o `channel` em
   copia; a hora local vem de `wc-app/src/clock.rs`. Cadastros em `backups.toml` e espaço
   ocupado em `usage.toml`, ao lado das preferências. Cada cópia vai para
   `destino\nome\aaaa-mm-dd-hh-mm-ss` (com `m` se manual), montada em uma pasta `.partial`.
+  O nome de cada item na cópia sai de `backups/names.rs` (`codinome-nome`, ou numerado);
+  renomear nas cópias antigas só vale para item cujo nome antigo era só dele, e nunca
+  sobrescreve.
   A página (`wc-ui/src/pages/backups`) é criada na abertura e roda o intervalo enquanto o
   app está aberto, também na bandeja; horários perdidos não são repostos. Backups
   diferentes copiam ao mesmo tempo.

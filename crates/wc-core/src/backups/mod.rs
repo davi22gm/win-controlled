@@ -3,6 +3,7 @@
 //! Não confundir com [`crate::backup`], que exporta as configurações do app.
 
 use std::{
+    collections::BTreeMap,
     fs, io,
     path::{Path, PathBuf},
 };
@@ -16,8 +17,11 @@ pub mod clock;
 pub mod copies;
 pub mod cron;
 pub mod measure;
+mod names;
 pub mod run;
 pub mod usage;
+
+pub use names::ORIGINS;
 
 /// Ao lado das preferências.
 pub const FILE_NAME: &str = "backups.toml";
@@ -36,6 +40,10 @@ pub struct Backup {
     pub schedule: String,
     /// Inativo, não roda no intervalo.
     pub enabled: bool,
+    /// O codinome de cada item que precisa se distinguir na cópia.
+    /// Tabela no TOML: deve ser o último campo.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub codenames: BTreeMap<PathBuf, String>,
 }
 
 impl Default for Backup {
@@ -46,6 +54,7 @@ impl Default for Backup {
             destinations: Vec::new(),
             schedule: DEFAULT_SCHEDULE.into(),
             enabled: true,
+            codenames: BTreeMap::new(),
         }
     }
 }
@@ -57,6 +66,10 @@ pub enum Problem {
     /// O nome vira uma pasta nos destinos.
     NameInvalid,
     Sources,
+    /// O codinome faz parte de um nome de pasta ou arquivo.
+    CodenameInvalid,
+    /// Dois itens ficariam com o mesmo nome.
+    CodenameRepeated,
     Destinations,
     /// Uma cópia dentro do que é copiado cresceria sem parar.
     DestinationInsideSource,
@@ -77,6 +90,15 @@ impl Backup {
             Some(Problem::NameInvalid)
         } else if self.sources.is_empty() {
             Some(Problem::Sources)
+        } else if self
+            .sources
+            .iter()
+            .filter_map(|source| self.codename(source))
+            .any(|codename| !is_folder_name(&format!("{codename}-x")))
+        {
+            Some(Problem::CodenameInvalid)
+        } else if self.codenames_repeat() {
+            Some(Problem::CodenameRepeated)
         } else if self.destinations.is_empty() {
             Some(Problem::Destinations)
         } else if self.destinations.iter().any(inside) {
@@ -214,8 +236,12 @@ mod tests {
         let (library, loaded) = Library::load(path.clone());
         assert!(loaded.is_empty());
 
-        library.save(&[complete()]).unwrap();
-        assert_eq!(Library::load(path.clone()).1, [complete()]);
+        let mut named = complete();
+        named
+            .codenames
+            .insert(named.sources[0].clone(), "sims".into());
+        library.save(&[named.clone(), complete()]).unwrap();
+        assert_eq!(Library::load(path.clone()).1, [named, complete()]);
 
         fs::write(&path, "???").unwrap();
         assert!(Library::load(path.clone()).1.is_empty());

@@ -2,9 +2,11 @@
 //! escolhido. Sem nenhum backup, só o convite para criar o primeiro. Os
 //! resultados aparecem em um aviso. Veio do Backup-E.
 
+mod codenames;
 mod dialog;
 mod estimate;
 mod form;
+mod rename;
 mod runner;
 mod storage;
 
@@ -15,10 +17,9 @@ use std::{
 };
 
 use gpui::{
-    Animation, AnimationExt as _, AppContext as _, ClickEvent, Context, Div, Entity,
-    InteractiveElement as _, IntoElement, ParentElement as _, Render,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, div, ease_in_out,
-    prelude::FluentBuilder as _, px,
+    AppContext as _, ClickEvent, Context, Div, Entity, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _, Subscription, Task,
+    Window, div, prelude::FluentBuilder as _, px,
 };
 use wc_core::backups::{Backup, Library, clock::Clock, copies, cron, usage::Usage};
 
@@ -31,7 +32,7 @@ use crate::{
     assets::IconName,
     components::{
         ButtonStyle, ScrollbarState, TextInput, TextInputEvent, button, icon, icon_button,
-        scroll_area,
+        scroll_area, toast,
     },
     i18n::Strings,
     settings::Settings,
@@ -42,7 +43,6 @@ use crate::{
 const LIST_WIDTH: f32 = 220.;
 /// Tempo para o usuário achar o aviso e ler.
 const TOAST: Duration = Duration::from_millis(8000);
-const TOAST_FADE: Duration = Duration::from_millis(180);
 
 /// Um item da lista.
 struct Entry {
@@ -74,8 +74,9 @@ pub struct BackupsPage {
     running: HashSet<String>,
     /// O estado da cópia de cada backup.
     statuses: HashMap<usize, Status>,
-    /// Backups cujas cópias estão sendo apagadas.
+    /// Backups cujas cópias estão sendo apagadas ou renomeadas.
     deleting: HashSet<usize>,
+    renaming: HashSet<usize>,
     /// Pastas sendo somadas e as que não puderam ser.
     recounting: HashSet<PathBuf>,
     recount_failed: HashSet<PathBuf>,
@@ -85,12 +86,17 @@ pub struct BackupsPage {
     search: Entity<TextInput>,
     name: Entity<TextInput>,
     cron: [Entity<TextInput>; cron::FIELDS],
+    codename_fields: Vec<codenames::CodenameField>,
     scan: Option<Scan>,
     speeds: HashMap<PathBuf, Speed>,
     list_scroll: ScrollbarState,
     form_scroll: ScrollbarState,
     /// A exclusão aguardando confirmação.
     dialog: Option<dialog::DeleteDialog>,
+    /// Um salvamento que muda nomes nas cópias, aguardando a resposta.
+    rename_dialog: Option<rename::RenameDialog>,
+    /// Quantas vezes se perguntou sobre renomear.
+    requests: usize,
     /// Cliques no interruptor de ativo; cada um reinicia a animação.
     flips: usize,
     toast: Option<Toast>,
@@ -146,6 +152,7 @@ impl BackupsPage {
             running: HashSet::new(),
             statuses: HashMap::new(),
             deleting: HashSet::new(),
+            renaming: HashSet::new(),
             usage: library.usage(),
             recounting: HashSet::new(),
             recount_failed: HashSet::new(),
@@ -156,11 +163,14 @@ impl BackupsPage {
             search,
             name,
             cron,
+            codename_fields: Vec::new(),
             scan: None,
             speeds: HashMap::new(),
             list_scroll: ScrollbarState::default(),
             form_scroll: ScrollbarState::default(),
             dialog: None,
+            rename_dialog: None,
+            requests: 0,
             flips: 0,
             toast: None,
             toast_task: None,
@@ -232,6 +242,7 @@ impl BackupsPage {
         self.name
             .update(cx, |name, cx| name.set_content(draft.name, cx));
         self.mark_cron(cx);
+        self.sync_codenames(cx);
     }
 
     fn mark_cron(&mut self, cx: &mut Context<Self>) {
@@ -327,7 +338,21 @@ impl BackupsPage {
         }
         let (id, mut backup) = (entry.id, entry.draft.clone());
         backup.name = backup.name.trim().to_owned();
-        if self.write(id, Some(&backup), cx) {
+        backup.tidy_codenames();
+        if let Some(old) = self.saved(id) {
+            let renames = old.renames_to(&backup);
+            if !renames.is_empty() {
+                self.ask_rename(id, old, backup, renames, cx);
+                return;
+            }
+        }
+        self.commit(id, backup, cx);
+    }
+
+    /// Grava o cadastro do item `id` e atualiza a tela.
+    fn commit(&mut self, id: usize, backup: Backup, cx: &mut Context<Self>) -> bool {
+        let written = self.write(id, Some(&backup), cx);
+        if written {
             if let Some(entry) = self.entry_mut(id) {
                 entry.saved = Some(backup.clone());
                 entry.draft = backup;
@@ -337,6 +362,7 @@ impl BackupsPage {
             self.show_toast(true, message, cx);
         }
         cx.notify();
+        written
     }
 
     /// Esquece os totais de cópias que foram apagadas.
@@ -392,36 +418,14 @@ impl BackupsPage {
     }
 
     fn render_toast(&self, colors: Palette) -> Option<impl IntoElement + use<>> {
-        let toast = self.toast.as_ref()?;
-        let (name, color) = if toast.ok {
-            (IconName::Check, colors.accent)
-        } else {
-            (IconName::Close, colors.warning)
-        };
-        Some(
-            div()
-                .absolute()
-                .right(px(18.))
-                .bottom(px(18.))
-                .max_w(px(520.))
-                .flex()
-                .items_center()
-                .gap(px(8.))
-                .px(px(14.))
-                .py(px(10.))
-                .rounded(px(10.))
-                .border_1()
-                .border_color(colors.border)
-                .bg(colors.raised)
-                .shadow_md()
-                .child(icon(name, 14., color))
-                .child(div().min_w_0().child(toast.message.clone()))
-                .with_animation(
-                    ("backups-toast", self.toasts),
-                    Animation::new(TOAST_FADE).with_easing(ease_in_out),
-                    |toast, progress| toast.opacity(progress),
-                ),
-        )
+        let shown = self.toast.as_ref()?;
+        Some(toast(
+            "backups-toast",
+            self.toasts,
+            shown.ok,
+            shown.message.clone(),
+            colors,
+        ))
     }
 
     fn render_empty(
@@ -580,6 +584,7 @@ impl Render for BackupsPage {
         };
 
         let dialog = self.render_dialog(strings, colors, window, cx);
+        let rename = self.render_rename_dialog(strings, colors, window, cx);
         let page = scaffold(
             strings.nav_backups,
             strings.bk_backups_subtitle,
@@ -592,6 +597,7 @@ impl Render for BackupsPage {
             .child(page)
             .children(self.render_toast(colors))
             .children(dialog)
+            .children(rename)
     }
 }
 

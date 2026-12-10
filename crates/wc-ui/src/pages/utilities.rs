@@ -5,10 +5,9 @@
 use std::{sync::Arc, time::Duration};
 
 use gpui::{
-    Animation, AnimationExt as _, AppContext as _, Context, Div, Entity, HighlightStyle, Hsla,
-    InteractiveElement as _, IntoElement, ParentElement as _, Render,
-    StatefulInteractiveElement as _, Styled as _, StyledText, Subscription, Task, Window, div,
-    ease_in_out, prelude::FluentBuilder as _, px,
+    AppContext as _, Context, Div, Entity, HighlightStyle, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _, StyledText,
+    Subscription, Task, Window, div, prelude::FluentBuilder as _, px,
 };
 use wc_core::utilities::{self, CacheFolder, CacheKind, CleanReport, SystemPass, Utilities};
 
@@ -20,7 +19,7 @@ use crate::{
     assets::IconName,
     components::{
         ButtonStyle, ScrollbarState, TextInput, TextInputEvent, button, icon, row_icon_button,
-        scroll_area,
+        scroll_area, toast,
     },
     i18n::{Language, Strings},
     settings::Settings,
@@ -38,7 +37,6 @@ enum Tool {
 
 /// Tempo para o usuário achar o aviso e ler.
 const TOAST: Duration = Duration::from_millis(8000);
-const TOAST_FADE: Duration = Duration::from_millis(180);
 
 /// Como terminou a última execução de uma utilidade.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -187,19 +185,15 @@ impl UtilitiesPage {
         cx.notify();
     }
 
-    /// O ícone, a cor e o texto do aviso de um resultado.
+    /// Se deu certo e o texto do aviso de um resultado.
     fn message(
         tool: Tool,
         outcome: Outcome,
         strings: &'static Strings,
         comma: bool,
-        colors: Palette,
-    ) -> (IconName, Hsla, String) {
-        let (ok, warning) = (
-            (IconName::Check, colors.accent),
-            (IconName::Close, colors.warning),
-        );
-        let ((name, color), text) = match (tool, outcome) {
+    ) -> (bool, String) {
+        let (ok, warning) = (true, false);
+        match (tool, outcome) {
             (Tool::Audio, Outcome::Done) => (ok, strings.util_audio_done.to_owned()),
             (Tool::Audio, _) => (warning, strings.util_audio_error.to_owned()),
             (Tool::Network, Outcome::Done) => (ok, strings.util_network_done.to_owned()),
@@ -225,8 +219,7 @@ impl UtilitiesPage {
                 }
             }
             (Tool::Cache | Tool::Folder(_), _) => (warning, String::new()),
-        };
-        (name, color, text)
+        }
     }
 
     fn render_audio(
@@ -521,30 +514,9 @@ impl Render for UtilitiesPage {
         }
 
         let comma = Settings::language(cx) == Language::PortugueseBrazil;
-        let toast = self.toast.map(|(tool, outcome)| {
-            let (name, color, message) = Self::message(tool, outcome, strings, comma, colors);
-            div()
-                .absolute()
-                .right(px(18.))
-                .bottom(px(18.))
-                .max_w(px(520.))
-                .flex()
-                .items_center()
-                .gap(px(8.))
-                .px(px(14.))
-                .py(px(10.))
-                .rounded(px(10.))
-                .border_1()
-                .border_color(colors.border)
-                .bg(colors.raised)
-                .shadow_md()
-                .child(icon(name, 14., color))
-                .child(message)
-                .with_animation(
-                    ("utilities-toast", self.toasts),
-                    Animation::new(TOAST_FADE).with_easing(ease_in_out),
-                    |toast, progress| toast.opacity(progress),
-                )
+        let notice = self.toast.map(|(tool, outcome)| {
+            let (ok, message) = Self::message(tool, outcome, strings, comma);
+            toast("utilities-toast", self.toasts, ok, message, colors)
         });
 
         let page = scaffold(
@@ -567,7 +539,7 @@ impl Render for UtilitiesPage {
                         .child(scroll_area("utilities-scroll", &self.scroll, colors, cards)),
                 ),
         );
-        div().relative().size_full().child(page).children(toast)
+        div().relative().size_full().child(page).children(notice)
     }
 }
 

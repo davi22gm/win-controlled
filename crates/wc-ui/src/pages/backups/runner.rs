@@ -80,8 +80,14 @@ impl BackupsPage {
         }
     }
 
-    /// Se este backup está copiando, esperando ou tendo as cópias apagadas.
+    /// Se este backup está copiando, esperando ou tendo as cópias apagadas ou
+    /// renomeadas.
     pub(super) fn busy(&self, id: usize) -> bool {
+        self.renaming.contains(&id) || self.copying(id)
+    }
+
+    /// Se não dá para pedir uma cópia: já há uma, ou as cópias estão saindo.
+    fn copying(&self, id: usize) -> bool {
         self.deleting.contains(&id)
             || matches!(
                 self.statuses.get(&id),
@@ -90,7 +96,8 @@ impl BackupsPage {
     }
 
     fn enqueue(&mut self, id: usize, manual: bool, cx: &mut Context<Self>) {
-        if self.busy(id) {
+        // Durante uma renomeação o pedido entra na fila.
+        if self.copying(id) {
             return;
         }
         self.statuses.insert(id, Status::Queued);
@@ -101,7 +108,7 @@ impl BackupsPage {
 
     /// Começa tudo o que pode. Só espera quem usaria a mesma pasta de uma cópia
     /// em andamento, como um backup renomeado com o nome antigo já reaproveitado.
-    fn start_ready(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn start_ready(&mut self, cx: &mut Context<Self>) {
         for job in std::mem::take(&mut self.queue) {
             let Some(backup) = self.saved(job.id) else {
                 self.statuses.remove(&job.id);

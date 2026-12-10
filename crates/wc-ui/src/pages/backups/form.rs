@@ -69,6 +69,10 @@ impl BackupsPage {
                         list.push(path);
                     }
                 }
+                if target == Target::Sources {
+                    entry.draft.suggest_codenames();
+                    page.sync_codenames(cx);
+                }
                 page.measure(cx);
                 cx.notify();
             });
@@ -83,9 +87,13 @@ impl BackupsPage {
                 Target::Destinations => &mut draft.destinations,
             };
             if index < list.len() {
-                list.remove(index);
+                let removed = list.remove(index);
+                if target == Target::Sources {
+                    draft.codenames.remove(&removed);
+                }
             }
         });
+        self.sync_codenames(cx);
         self.measure(cx);
     }
 
@@ -114,7 +122,15 @@ impl BackupsPage {
             Target::Sources => ("source", "open-source"),
             Target::Destinations => ("destination", "open-destination"),
         };
+        // Só o que é copiado tem codinome.
+        let draft = self
+            .current()
+            .map(|entry| entry.draft.clone())
+            .filter(|_| target == Target::Sources);
         let rows = paths.iter().enumerate().map(|(index, path)| {
+            let codename = draft
+                .as_ref()
+                .and_then(|draft| self.render_codename(draft, path, strings, colors));
             // O que não existe mais aparece como pasta.
             let kind = if path.is_file() {
                 IconName::File
@@ -124,7 +140,7 @@ impl BackupsPage {
             let chosen = path.clone();
             let open = row_button((open_id, index), IconName::Open, colors)
                 .on_click(cx.listener(move |this, _, _, cx| this.open_path(&chosen, cx)));
-            div()
+            let row = div()
                 .flex()
                 .items_center()
                 .gap(px(8.))
@@ -152,7 +168,13 @@ impl BackupsPage {
                             this.remove_path(target, index, cx);
                         },
                     )),
-                )
+                );
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(4.))
+                .child(row)
+                .children(codename)
         });
         div()
             .flex()
@@ -482,6 +504,8 @@ impl BackupsPage {
                 Problem::Name => strings.bk_problem_name,
                 Problem::NameInvalid => strings.bk_problem_name_invalid,
                 Problem::Sources => strings.bk_problem_sources,
+                Problem::CodenameInvalid => strings.bk_problem_codename,
+                Problem::CodenameRepeated => strings.bk_problem_codename_repeated,
                 Problem::Destinations => strings.bk_problem_destinations,
                 Problem::DestinationInsideSource => strings.bk_problem_inside,
                 Problem::Schedule => strings.bk_problem_schedule,

@@ -29,7 +29,9 @@ use wc_core::{
 use super::{scaffold, search::matches};
 use crate::{
     assets::IconName,
-    components::{ScrollbarState, TextInput, TextInputEvent, Tooltip, icon, scroll_area, switch},
+    components::{
+        ScrollbarState, TextInput, TextInputEvent, Tooltip, icon, scroll_area, switch, toast,
+    },
     hub::Hub,
     i18n::Strings,
     settings::Settings,
@@ -44,7 +46,6 @@ const SETTLE: Duration = Duration::from_millis(700);
 const SPIN: Duration = Duration::from_millis(600);
 /// Quanto tempo o aviso fica na tela.
 const TOAST: Duration = Duration::from_millis(2500);
-const TOAST_FADE: Duration = Duration::from_millis(180);
 /// Intervalo da leitura ao vivo, perto de um quadro da tela.
 const POLL: Duration = Duration::from_millis(16);
 /// Quanto o ponto continua aceso, para um toque rápido ser visto.
@@ -632,33 +633,13 @@ impl Render for ControlsPage {
         let content = content
             .map(|content| scroll_area("controls-details", &self.details_scroll, colors, content));
 
-        let toast = self.toast.is_some().then(|| {
-            let (name, color, message) = if self.failed {
-                (IconName::Close, colors.warning, strings.controls_error)
+        let notice = self.toast.is_some().then(|| {
+            let message = if self.failed {
+                strings.controls_error
             } else {
-                (IconName::Check, colors.accent, strings.controls_reloaded)
+                strings.controls_reloaded
             };
-            div()
-                .absolute()
-                .right(px(18.))
-                .bottom(px(18.))
-                .flex()
-                .items_center()
-                .gap(px(8.))
-                .px(px(14.))
-                .py(px(10.))
-                .rounded(px(10.))
-                .border_1()
-                .border_color(colors.border)
-                .bg(colors.raised)
-                .shadow_md()
-                .child(icon(name, 14., color))
-                .child(message)
-                .with_animation(
-                    ("controls-toast", self.reads),
-                    Animation::new(TOAST_FADE).with_easing(ease_in_out),
-                    |toast, progress| toast.opacity(progress),
-                )
+            toast("controls-toast", self.reads, !self.failed, message, colors)
         });
 
         let page = scaffold(
@@ -691,7 +672,7 @@ impl Render for ControlsPage {
             .size_full()
             .child(page)
             .children(banner)
-            .children(toast)
+            .children(notice)
             .children(manage)
     }
 }

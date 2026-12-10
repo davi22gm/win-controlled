@@ -121,7 +121,9 @@ cargo run -p wc-app --example make_icon
 - Tela Backups: lista com busca e cadastro com nome, pastas e arquivos, destinos,
   tamanho e prazo estimado, intervalos prontos e cron, espaço ocupado em cada
   destino e cópia manual. Um backup salvo pode ser ativado, desativado ou
-  excluído, com a opção de apagar as cópias. As cópias rodam no intervalo
+  excluído, com a opção de apagar as cópias. Itens de mesmo nome ganham um
+  codinome (`sims-saves`), que pode ser levado às cópias antigas, e cada cópia
+  traz um `origens.txt` com o caminho de cada item. As cópias rodam no intervalo
   enquanto o app está aberto (também na bandeja); horários perdidos não são
   repostos. A pasta padrão fica em Configurações › Armazenamento, e os cadastros
   em `%APPDATA%\WinControlled\backups.toml`.

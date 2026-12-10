@@ -5,13 +5,12 @@
 //! incompleta com cara de completa.
 
 use std::{
-    ffi::OsString,
     fs::{self, File},
     io,
     path::{Path, PathBuf},
 };
 
-use super::{Backup, clock::LocalTime, copies};
+use super::{Backup, ORIGINS, clock::LocalTime, copies, names};
 
 /// Quantas vezes um arquivo que mudou durante a leitura é copiado de novo.
 const ATTEMPTS: usize = 3;
@@ -53,7 +52,7 @@ fn copy_to(destination: &Path, backup: &Backup, stamp: &str) -> io::Result<u64> 
         return Err(context(&target, io::ErrorKind::AlreadyExists.into()));
     }
     let partial = folder.join(format!("{stamp}{}", copies::PARTIAL));
-    let copied = copy_sources(&backup.sources, &partial)
+    let copied = copy_sources(backup, &partial)
         .and_then(|bytes| fs::rename(&partial, &target).map(|()| bytes));
     if copied.is_err()
         && partial.exists()
@@ -64,12 +63,10 @@ fn copy_to(destination: &Path, backup: &Backup, stamp: &str) -> io::Result<u64> 
     copied
 }
 
-fn copy_sources(sources: &[PathBuf], target: &Path) -> io::Result<u64> {
+fn copy_sources(backup: &Backup, target: &Path) -> io::Result<u64> {
     fs::create_dir(target)?;
     let mut bytes = 0;
-    let mut used: Vec<String> = Vec::new();
-    for source in sources {
-        let name = unique_name(source, &mut used);
+    for (source, name) in backup.sources.iter().zip(backup.item_names()) {
         let metadata = fs::symlink_metadata(source).map_err(|error| context(source, error))?;
         // Aqui um link seria seguido sem querer; o usuário escolhe o original.
         if metadata.is_symlink() {
@@ -77,28 +74,9 @@ fn copy_sources(sources: &[PathBuf], target: &Path) -> io::Result<u64> {
         }
         bytes += copy_item(source, &target.join(name))?;
     }
+    let list = target.join(ORIGINS);
+    fs::write(&list, names::origins(backup)).map_err(|error| context(&list, error))?;
     Ok(bytes)
-}
-
-/// Dois itens de mesmo nome viram `saves` e `saves (2)`.
-fn unique_name(source: &Path, used: &mut Vec<String>) -> OsString {
-    // A raiz de um disco não tem nome.
-    let original = source.file_name().map_or_else(
-        || {
-            let root = source.to_string_lossy().replace([':', '\\', '/'], "");
-            OsString::from(format!("disco {root}"))
-        },
-        OsString::from,
-    );
-    let mut name = original.clone();
-    let mut number = 2;
-    while used.contains(&name.to_string_lossy().to_lowercase()) {
-        name = original.clone();
-        name.push(format!(" ({number})"));
-        number += 1;
-    }
-    used.push(name.to_string_lossy().to_lowercase());
-    name
 }
 
 /// Copia um arquivo ou uma pasta inteira. Links e junções de dentro das pastas
@@ -187,6 +165,9 @@ mod tests {
         );
         assert!(copy.join("saves").join("vazia").is_dir());
         assert!(copy.join("saves (2)").join("slot2").is_file());
+        let origins = fs::read_to_string(copy.join(ORIGINS)).unwrap();
+        assert!(origins.starts_with("saves ← "));
+        assert_eq!(origins.lines().count(), 2);
         // A sobra de uma queda anterior foi limpa.
         assert_eq!(fs::read_dir(&folder).unwrap().count(), 1);
 
